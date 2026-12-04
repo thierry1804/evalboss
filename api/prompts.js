@@ -73,7 +73,7 @@ ${existant ? `\n**Commentaire actuel du manager, à améliorer :**\n${existant}`
 **Instructions**
 ${consignes || CONSIGNES_COMMENTAIRE}
 
-Réponds UNIQUEMENT avec le commentaire, sans préambule ni mise en forme.`;
+Réponds UNIQUEMENT avec le commentaire, sans préambule ni mise en forme. Il doit tenir en 900 caractères et se terminer par une phrase complète.`;
 }
 
 export function promptQuestionnaire({ poste, outils, base, memePoste, volumes, fiche, veille, recherche, date }) {

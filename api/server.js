@@ -303,6 +303,14 @@ async function analyse(req, corps) {
   return { analyse: await enCours.get(e.id) };
 }
 
+// Raccourcit sans couper une phrase (ou à défaut un mot)
+function raccourcir(texte, max) {
+  if (texte.length <= max) return texte;
+  const debut = texte.slice(0, max + 1);
+  const phrase = debut.match(/^[\s\S]*[.!?…](?=\s)/)?.[0];
+  return phrase && phrase.length > max / 2 ? phrase : debut.slice(0, debut.lastIndexOf(' ')).trimEnd() + '…';
+}
+
 async function commentaire(req, corps) {
   const membre = await exiger(req);
   const p = await iaPrete();
@@ -318,7 +326,7 @@ async function commentaire(req, corps) {
   const texte = await generer(p, promptCommentaire(e, reponses, poste, niveau, String(corps.existant || '').slice(0, 1000), p.consignes_commentaire), {
     type: 'commentaire', evaluation_id: e.id, utilisateur_id: membre.id,
   });
-  return { commentaire: texte.replace(/```\w*\n?/g, '').trim().slice(0, 1000) };
+  return { commentaire: raccourcir(texte.replace(/```\w*\n?/g, '').trim(), 1000) };
 }
 
 // --- générations longues (questionnaires, fiches) : en tâche de fond, suivies par le navigateur
