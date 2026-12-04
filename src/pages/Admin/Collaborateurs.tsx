@@ -1,8 +1,10 @@
 import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
+import { Download, Pencil, Trash2, Upload, UserPlus } from 'lucide-react';
 import { AdminLayout } from '../../components/AdminLayout';
 import { SURFACE } from '../../components/PageHeader';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { IconButton } from '../../components/ui/IconButton';
 import { Modal } from '../../components/ui/Modal';
 import { FormDatePicker, FormInput, FormSelect } from '../../components/forms';
 import { supabase } from '../../lib/supabase';
@@ -103,12 +105,15 @@ export function Collaborateurs() {
             <FormInput aria-label="Rechercher" placeholder="Rechercher par nom ou matricule..." value={recherche} onChange={(e) => setRecherche(e.target.value)} />
           </div>
           <div className="flex flex-wrap gap-2">
-            <label className="inline-flex cursor-pointer items-center rounded-lg bg-primary-600 px-4 py-2 font-medium text-white hover:bg-primary-700">
-              Importer Excel / CSV
-              <input type="file" accept=".xlsx,.xls,.csv" className="sr-only" onChange={choisirFichier} />
+            <label
+              title="Importer un fichier Excel ou CSV"
+              className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg bg-primary-600 text-white hover:bg-primary-700 focus-within:ring-2 focus-within:ring-primary-500 focus-within:ring-offset-2"
+            >
+              <Upload size={18} aria-hidden="true" />
+              <input type="file" accept=".xlsx,.xls,.csv" className="sr-only" aria-label="Importer un fichier Excel ou CSV" onChange={choisirFichier} />
             </label>
-            <Button variant="outline" onClick={telechargerModele}>Modèle</Button>
-            <Button variant="ghost" onClick={() => { setNouveau(true); setForm(VIDE); }}>Ajouter</Button>
+            <IconButton variant="outline" label="Télécharger le modèle" icon={<Download size={18} />} onClick={telechargerModele} />
+            <IconButton label="Ajouter un collaborateur" icon={<UserPlus size={18} />} onClick={() => { setNouveau(true); setForm(VIDE); }} />
           </div>
         </div>
 
@@ -124,8 +129,8 @@ export function Collaborateurs() {
                 </p>
               </div>
               <div className="flex gap-1">
-                <Button variant="ghost" size="sm" onClick={() => { setNouveau(false); setForm(c); }}>Modifier</Button>
-                <Button variant="ghost" size="sm" onClick={() => supprimer(c)}>Retirer</Button>
+                <IconButton label="Modifier" icon={<Pencil size={18} />} onClick={() => { setNouveau(false); setForm(c); }} />
+                <IconButton label="Retirer" icon={<Trash2 size={18} />} onClick={() => supprimer(c)} />
               </div>
             </li>
           ))}

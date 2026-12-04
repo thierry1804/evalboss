@@ -1,8 +1,10 @@
 import { FormEvent, useEffect, useState } from 'react';
+import { Eye, EyeOff, Pencil, Plus } from 'lucide-react';
 import { AdminLayout } from '../../components/AdminLayout';
 import { SURFACE } from '../../components/PageHeader';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { IconButton } from '../../components/ui/IconButton';
 import { Modal } from '../../components/ui/Modal';
 import { Textarea } from '../../components/ui/Textarea';
 import { FormInput } from '../../components/forms';
@@ -72,7 +74,7 @@ export function Referentiels() {
     <Card className={SURFACE}>
       <div className="mb-2 flex items-center justify-between gap-3">
         <h3 className="text-lg font-semibold">{titre}</h3>
-        <Button size="sm" onClick={() => ouvrir(table, null)}>Ajouter</Button>
+        <IconButton variant="primary" label="Ajouter" icon={<Plus size={18} />} onClick={() => ouvrir(table, null)} />
       </div>
       <p className="mb-3 text-sm text-gray-500">{aide}</p>
       <ul className="divide-y divide-gray-100">
@@ -83,10 +85,8 @@ export function Referentiels() {
               {table === 'postes' && <p className="truncate text-xs text-gray-500">{x.outils_ia?.join(', ') || 'Aucun outil IA'}</p>}
             </div>
             <div className="flex shrink-0 gap-1">
-              <Button variant="ghost" size="sm" onClick={() => ouvrir(table, x)}>Modifier</Button>
-              <Button variant="ghost" size="sm" onClick={() => executer(supabase.from(table).update({ actif: !x.actif }).eq('code', x.code))}>
-                {x.actif ? 'Désactiver' : 'Activer'}
-              </Button>
+              <IconButton label="Modifier" icon={<Pencil size={18} />} onClick={() => ouvrir(table, x)} />
+              <IconButton label={x.actif ? 'Désactiver' : 'Activer'} icon={x.actif ? <EyeOff size={18} /> : <Eye size={18} />} onClick={() => executer(supabase.from(table).update({ actif: !x.actif }).eq('code', x.code))} />
             </div>
           </li>
         ))}

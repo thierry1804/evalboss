@@ -34,7 +34,14 @@ function lignes(reponses, avecManager) {
 
 const contexte = (e, poste, niveau) => `- Poste : ${poste}\n- Niveau de séniorité : ${niveau}\n- Auto-évaluation : ${resume(scores(e.reponses, 'noteCollaborateur'))}`;
 
-const complement = (consignes) => (consignes ? `\n\n**Consignes de l'entreprise :**\n${consignes}` : '');
+// Consignes modifiables dans Administration > IA. Les données et le format de réponse restent imposés.
+export const CONSIGNES_ANALYSE = `- Sois spécifique et concret, adapte-toi au poste et au niveau de séniorité
+- Prends en compte tous les commentaires
+- Écris en français et adresse-toi au collaborateur à la 2ème personne du singulier`;
+
+export const CONSIGNES_COMMENTAIRE = `- 1000 caractères maximum, paragraphes courts, tutoiement
+- Reconnais les forces, explique les écarts de plus d'un point, propose 2 à 3 axes d'amélioration
+- Ton professionnel et encourageant`;
 
 export function promptAnalyse(e, poste, niveau, consignes) {
   return `Tu es un expert en évaluation de compétences. Analyse cette auto-évaluation.
@@ -46,9 +53,7 @@ ${lignes(e.reponses, false)}
 ${e.commentaires?.collaborateur ? `\n**Commentaire final du collaborateur :**\n${e.commentaires.collaborateur}` : ''}
 
 **Instructions**
-- Sois spécifique et concret, adapte-toi au poste et au niveau de séniorité
-- Prends en compte tous les commentaires
-- Écris en français et adresse-toi au collaborateur à la 2ème personne du singulier${complement(consignes)}
+${consignes || CONSIGNES_ANALYSE}
 
 Réponds UNIQUEMENT avec ce JSON :
 {"pointsForts": [3 à 5 textes], "axesAmelioration": [3 à 5 textes], "recommandationsPrioritaires": [3 à 5 textes], "planProgression": [étapes sur 6 à 12 mois], "analyseDetaillee": "2 à 3 paragraphes"}`;
@@ -66,9 +71,7 @@ ${e.commentaires?.collaborateur ? `\n**Commentaire final du collaborateur :**\n$
 ${existant ? `\n**Commentaire actuel du manager, à améliorer :**\n${existant}` : ''}
 
 **Instructions**
-- 1000 caractères maximum, paragraphes courts, tutoiement
-- Reconnais les forces, explique les écarts de plus d'un point, propose 2 à 3 axes d'amélioration
-- Ton professionnel et encourageant${complement(consignes)}
+${consignes || CONSIGNES_COMMENTAIRE}
 
 Réponds UNIQUEMENT avec le commentaire, sans préambule ni mise en forme.`;
 }

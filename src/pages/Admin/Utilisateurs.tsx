@@ -1,8 +1,10 @@
 import { FormEvent, useEffect, useState } from 'react';
+import { Pencil, UserCheck, UserPlus, UserX } from 'lucide-react';
 import { AdminLayout } from '../../components/AdminLayout';
 import { SURFACE } from '../../components/PageHeader';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { IconButton } from '../../components/ui/IconButton';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
 import { FormInput, FormSelect } from '../../components/forms';
@@ -87,7 +89,7 @@ export function Utilisateurs() {
       <Card className={SURFACE}>
         <Message message={message} />
         <div className="mb-4 flex justify-end">
-          <Button onClick={() => ouvrir('nouveau')}>Nouveau compte</Button>
+          <IconButton variant="primary" label="Nouveau compte" icon={<UserPlus size={18} />} onClick={() => ouvrir('nouveau')} />
         </div>
         <ul className="divide-y divide-gray-100">
           {liste.map((u) => (
@@ -103,13 +105,9 @@ export function Utilisateurs() {
                 </p>
               </div>
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" onClick={() => ouvrir(u)}>
-                  Modifier
-                </Button>
+                <IconButton label="Modifier" icon={<Pencil size={18} />} onClick={() => ouvrir(u)} />
                 {u.id !== moi?.id && (
-                  <Button variant="ghost" size="sm" onClick={() => basculer(u)}>
-                    {u.actif ? 'Désactiver' : 'Réactiver'}
-                  </Button>
+                  <IconButton label={u.actif ? 'Désactiver' : 'Réactiver'} icon={u.actif ? <UserX size={18} /> : <UserCheck size={18} />} onClick={() => basculer(u)} />
                 )}
               </div>
             </li>

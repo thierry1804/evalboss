@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { IconButton } from '../../components/ui/IconButton';
 import { Badge } from '../../components/ui/Badge';
 import { AdminLayout, HEADER_BUTTON } from '../../components/AdminLayout';
 import { SURFACE } from '../../components/PageHeader';
@@ -581,13 +582,11 @@ export function EvaluationDetail() {
       subtitle={<p>{PROFIL_LABELS[evaluation.collaborateur.poste]}</p>}
       actions={
         <>
-          <button type="button" onClick={() => navigate('/admin/evaluations')} className={HEADER_BUTTON}>
+          <button type="button" onClick={() => navigate('/admin/evaluations')} className={HEADER_BUTTON} title="Retour à la liste" aria-label="Retour à la liste">
             <ArrowLeft size={16} aria-hidden="true" />
-            Retour à la liste
           </button>
-          <Link to={`/evaluation/${id}`} className={HEADER_BUTTON}>
+          <Link to={`/evaluation/${id}`} className={HEADER_BUTTON} title="Aperçu et export PDF" aria-label="Aperçu et export PDF">
             <FileDown size={16} aria-hidden="true" />
-            Aperçu et export PDF
           </Link>
         </>
       }
@@ -895,16 +894,14 @@ export function EvaluationDetail() {
                 </p>
               )}
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
+            <IconButton
+              variant="outline"
+              label={isGeneratingCommentSuggestion ? 'Génération...' : 'Aide IA à la rédaction'}
+              icon={<Wand2 size={18} />}
               onClick={generateCommentSuggestion}
               disabled={isGeneratingCommentSuggestion || !managerReponses.some(r => r.noteManager !== undefined)}
               isLoading={isGeneratingCommentSuggestion}
-            >
-              <Wand2 size={16} className="mr-2" />
-              {isGeneratingCommentSuggestion ? 'Génération...' : 'Aide IA'}
-            </Button>
+            />
           </div>
           <Textarea
             value={commentaireManager}
@@ -1071,16 +1068,15 @@ export function EvaluationDetail() {
             questions notées par le manager
             {!isManagerEvaluationComplete(managerReponses) && ' · notez toutes les questions pour enregistrer'}
           </p>
-          <Button
+          <IconButton
             variant="primary"
+            label="Sauvegarder"
+            icon={<Save size={20} />}
             onClick={saveManagerEvaluation}
             isLoading={isSaving}
             disabled={!isManagerEvaluationComplete(managerReponses)}
-            className="rounded-xl"
-          >
-            <Save size={16} className="mr-2" />
-            Sauvegarder
-          </Button>
+            className="h-12 w-12 rounded-xl"
+          />
         </div>
     </AdminLayout>
   );

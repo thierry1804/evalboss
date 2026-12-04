@@ -1,7 +1,7 @@
 // Service interne pour les opérations qui exigent un secret : comptes utilisateurs et IA.
 import { createServer } from 'node:http';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { promptAnalyse, promptCommentaire } from './prompts.js';
+import { promptAnalyse, promptCommentaire, CONSIGNES_ANALYSE, CONSIGNES_COMMENTAIRE } from './prompts.js';
 
 const { SERVICE_ROLE_KEY, JWT_SECRET } = process.env;
 const GOTRUE = process.env.GOTRUE_URL || 'http://gotrue:9999';
@@ -117,7 +117,10 @@ const parametres = async () => (await base('parametres_ia?id=eq.1'))[0];
 async function lireParametres() {
   const p = await parametres();
   return {
-    actif: p.actif, modele: p.modele, consignes: p.consignes,
+    actif: p.actif, modele: p.modele,
+    consignes: p.consignes || CONSIGNES_ANALYSE,
+    consignesCommentaire: p.consignes_commentaire || CONSIGNES_COMMENTAIRE,
+    defauts: { consignes: CONSIGNES_ANALYSE, consignesCommentaire: CONSIGNES_COMMENTAIRE },
     cleDefinie: Boolean(p.cle_api_chiffree),
     cleFin: p.cle_api_chiffree ? dechiffrer(p.cle_api_chiffree).slice(-4) : null,
   };
@@ -130,22 +133,70 @@ async function ecrireParametres(corps) {
     if (!/^[A-Za-z0-9._-]{3,80}$/.test(corps.modele)) throw new Erreur(400, 'Nom de modèle invalide');
     maj.modele = corps.modele;
   }
-  if (corps.consignes !== undefined) maj.consignes = String(corps.consignes).slice(0, 4000);
+  // Un texte identique au défaut n'est pas enregistré, pour suivre les futures évolutions du défaut
+  const consignes = (valeur, defaut) => {
+    const texte = String(valeur).replace(/\r\n/g, '\n').trim().slice(0, 4000);
+    return texte === defaut ? '' : texte;
+  };
+  if (corps.consignes !== undefined) maj.consignes = consignes(corps.consignes, CONSIGNES_ANALYSE);
+  if (corps.consignesCommentaire !== undefined) maj.consignes_commentaire = consignes(corps.consignesCommentaire, CONSIGNES_COMMENTAIRE);
   if (corps.cle) maj.cle_api_chiffree = chiffrer(String(corps.cle).trim());
   if (corps.supprimerCle) { maj.cle_api_chiffree = null; maj.actif = false; }
   await base('parametres_ia?id=eq.1', { method: 'PATCH', body: maj });
   return lireParametres();
 }
 
+// Modèles proposés quand la liste ne peut pas être demandée à Google
+const MODELES_CONNUS = ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-pro-latest', 'gemini-2.5-flash', 'gemini-2.5-pro'];
+const HORS_TEXTE = /tts|image|audio|transcribe|computer-use|robotics|customtools|omni|embedding/;
+
+async function listerModeles() {
+  const p = await parametres();
+  let modeles = [];
+  if (p.cle_api_chiffree) {
+    try {
+      const r = await fetch(`${GEMINI}?pageSize=200`, {
+        headers: { 'x-goog-api-key': dechiffrer(p.cle_api_chiffree) },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (r.ok) {
+        modeles = ((await r.json()).models || [])
+          .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
+          .map((m) => m.name.replace(/^models\//, ''))
+          .filter((nom) => nom.startsWith('gemini-') && !HORS_TEXTE.test(nom));
+      }
+    } catch (e) {
+      console.error('Liste des modèles indisponible :', e.message);
+    }
+  }
+  const enDirect = modeles.length > 0;
+  if (!enDirect) modeles = [...MODELES_CONNUS];
+  if (!modeles.includes(p.modele)) modeles.push(p.modele);
+  return { modeles: modeles.sort(), enDirect };
+}
+
+const EXPLICATIONS = {
+  400: 'Demande refusée : vérifiez la clé et le modèle',
+  401: 'Clé d\'API refusée',
+  402: 'Crédits prépayés épuisés : rechargez le projet dans Google AI Studio (https://ai.studio/projects)',
+  403: 'Clé d\'API refusée ou non autorisée pour ce modèle',
+  404: 'Modèle indisponible : choisissez-en un autre',
+  429: 'Quota dépassé : réessayez plus tard ou vérifiez la facturation du projet',
+};
+
 async function generer(p, texte) {
+  const cleApi = dechiffrer(p.cle_api_chiffree);
   const r = await fetch(`${GEMINI}/${p.modele}:generateContent`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': dechiffrer(p.cle_api_chiffree) },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cleApi },
     body: JSON.stringify({ contents: [{ parts: [{ text: texte }] }] }),
     signal: AbortSignal.timeout(60000),
+  }).catch((e) => {
+    console.error('Gemini injoignable :', e.message);
+    throw new Erreur(502, 'Gemini est injoignable ou ne répond pas à temps');
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Erreur(502, `Gemini (${r.status}) : ${data.error?.message || 'erreur inconnue'}`);
+  if (!r.ok) throw new Erreur(502, `Gemini (${r.status}) : ${EXPLICATIONS[r.status] || data.error?.message || 'erreur inconnue'}`);
   const sortie = data.candidates?.[0]?.content?.parts?.map((x) => x.text || '').join('');
   if (!sortie) throw new Erreur(502, 'Réponse vide du modèle');
   return sortie;
@@ -206,7 +257,7 @@ async function commentaire(req, corps) {
       ? { ...r, noteManager: Number(n.noteManager), commentaireManager: String(n.commentaireManager || '').slice(0, 500) }
       : { ...r, noteManager: undefined };
   });
-  const texte = await generer(p, promptCommentaire(e, reponses, poste, niveau, String(corps.existant || '').slice(0, 1000), p.consignes));
+  const texte = await generer(p, promptCommentaire(e, reponses, poste, niveau, String(corps.existant || '').slice(0, 1000), p.consignes_commentaire));
   return { commentaire: texte.replace(/```\w*\n?/g, '').trim().slice(0, 1000) };
 }
 
@@ -224,6 +275,10 @@ async function router(req, chemin, corps) {
     await exiger(req, 'admin');
     if (m === 'GET') return lireParametres();
     if (m === 'PUT') return ecrireParametres(corps);
+  }
+  if (m === 'GET' && chemin === '/ia/modeles') {
+    await exiger(req, 'admin');
+    return listerModeles();
   }
   if (m === 'POST' && chemin === '/ia/test') {
     await exiger(req, 'admin');

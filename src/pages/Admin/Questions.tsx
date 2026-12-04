@@ -3,6 +3,7 @@ import { AdminLayout } from '../../components/AdminLayout';
 import { SURFACE } from '../../components/PageHeader';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
+import { IconButton } from '../../components/ui/IconButton';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
 import { Textarea } from '../../components/ui/Textarea';
@@ -10,7 +11,7 @@ import { FormSelect } from '../../components/forms';
 import { supabase } from '../../lib/supabase';
 import { optionsPostes } from '../../lib/referentiels';
 import { GROUPE_LABELS, GroupeQuestion } from '../../types';
-import { ArrowDown, ArrowUp, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Pencil, Trash2, Eye, EyeOff, Plus } from 'lucide-react';
 import { Message, EtatMessage, erreur, succes } from './communs';
 
 interface Question {
@@ -104,7 +105,7 @@ export function Questions() {
           <div className="sm:w-80">
             <FormSelect id="q-poste" label="Poste" value={poste} options={postes} onChange={(e) => setPoste(e.target.value)} />
           </div>
-          <Button onClick={() => ouvrir('nouvelle')} disabled={!poste}>Ajouter une question</Button>
+          <IconButton variant="primary" label="Ajouter une question" icon={<Plus size={18} />} onClick={() => ouvrir('nouvelle')} disabled={!poste} />
         </div>
 
         <div className="mb-4 grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1">
@@ -128,13 +129,11 @@ export function Questions() {
                 {q.question} {q.categorie_ia && <Badge variant="ia">IA</Badge>}
               </p>
               <div className="flex shrink-0 items-center gap-1">
-                <Button variant="ghost" size="sm" aria-label="Monter" disabled={index === 0} onClick={() => deplacer(index, -1)}><ArrowUp size={16} /></Button>
-                <Button variant="ghost" size="sm" aria-label="Descendre" disabled={index === visibles.length - 1} onClick={() => deplacer(index, 1)}><ArrowDown size={16} /></Button>
-                <Button variant="ghost" size="sm" aria-label="Modifier" onClick={() => ouvrir(q)}><Pencil size={16} /></Button>
-                <Button variant="ghost" size="sm" onClick={() => executer(supabase.from('questions').update({ actif: !q.actif }).eq('id', q.id))}>
-                  {q.actif ? 'Désactiver' : 'Activer'}
-                </Button>
-                <Button variant="ghost" size="sm" aria-label="Supprimer" onClick={() => supprimer(q)}><Trash2 size={16} /></Button>
+                <IconButton label="Monter" icon={<ArrowUp size={18} />} disabled={index === 0} onClick={() => deplacer(index, -1)} />
+                <IconButton label="Descendre" icon={<ArrowDown size={18} />} disabled={index === visibles.length - 1} onClick={() => deplacer(index, 1)} />
+                <IconButton label="Modifier" icon={<Pencil size={18} />} onClick={() => ouvrir(q)} />
+                <IconButton label={q.actif ? 'Désactiver' : 'Activer'} icon={q.actif ? <EyeOff size={18} /> : <Eye size={18} />} onClick={() => executer(supabase.from('questions').update({ actif: !q.actif }).eq('id', q.id))} />
+                <IconButton label="Supprimer" icon={<Trash2 size={18} />} onClick={() => supprimer(q)} />
               </div>
             </li>
           ))}

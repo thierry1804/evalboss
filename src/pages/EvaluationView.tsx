@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
+import { IconButton } from '../components/ui/IconButton';
 import { Badge } from '../components/ui/Badge';
 import { AdminLayout, HEADER_BUTTON } from '../components/AdminLayout';
 import { SURFACE } from '../components/PageHeader';
@@ -435,13 +436,11 @@ export function EvaluationView() {
       }
       actions={
         <>
-          <Link to={`/admin/evaluations/${id}`} className={HEADER_BUTTON}>
+          <Link to={`/admin/evaluations/${id}`} className={HEADER_BUTTON} title="Retour au détail" aria-label="Retour au détail">
             <ArrowLeft size={16} aria-hidden="true" />
-            Retour au détail
           </Link>
-          <button type="button" onClick={exporterPDF} className={HEADER_BUTTON}>
+          <button type="button" onClick={exporterPDF} className={HEADER_BUTTON} title="Exporter en PDF" aria-label="Exporter en PDF">
             <Download size={16} aria-hidden="true" />
-            Exporter en PDF
           </button>
         </>
       }
@@ -911,10 +910,7 @@ export function EvaluationView() {
 
         {/* Actions */}
         <div className="flex justify-end">
-          <Button variant="primary" size="lg" onClick={exporterPDF} className="w-full rounded-xl shadow-lg shadow-primary-600/25 sm:w-auto">
-            <Download size={18} className="mr-2" />
-            Exporter en PDF
-          </Button>
+          <IconButton variant="primary" label="Exporter en PDF" icon={<Download size={20} />} onClick={exporterPDF} className="h-12 w-12 rounded-xl shadow-lg shadow-primary-600/25" />
         </div>
     </AdminLayout>
   );

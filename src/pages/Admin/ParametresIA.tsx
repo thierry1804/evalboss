@@ -1,10 +1,11 @@
 import { FormEvent, useEffect, useState } from 'react';
+import { PlugZap, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { AdminLayout } from '../../components/AdminLayout';
 import { SURFACE } from '../../components/PageHeader';
 import { Card } from '../../components/ui/Card';
-import { Button } from '../../components/ui/Button';
+import { IconButton } from '../../components/ui/IconButton';
 import { Textarea } from '../../components/ui/Textarea';
-import { FormInput } from '../../components/forms';
+import { FormInput, FormSelect } from '../../components/forms';
 import { api } from '../../lib/api';
 import { Message, EtatMessage, erreur, succes } from './communs';
 
@@ -12,6 +13,8 @@ interface Parametres {
   actif: boolean;
   modele: string;
   consignes: string;
+  consignesCommentaire: string;
+  defauts: { consignes: string; consignesCommentaire: string };
   cleDefinie: boolean;
   cleFin: string | null;
 }
@@ -21,9 +24,14 @@ export function ParametresIA() {
   const [cle, setCle] = useState('');
   const [message, setMessage] = useState<EtatMessage>(null);
   const [action, setAction] = useState('');
+  const [liste, setListe] = useState<{ modeles: string[]; enDirect: boolean }>({ modeles: [], enDirect: false });
+
+  const chargerModeles = () =>
+    api<{ modeles: string[]; enDirect: boolean }>('/ia/modeles').then(setListe).catch((e) => setMessage(erreur(e)));
 
   useEffect(() => {
     api<Parametres>('/ia').then(setP).catch((e) => setMessage(erreur(e)));
+    chargerModeles();
   }, []);
 
   const lancer = async (nom: string, tache: () => Promise<string>) => {
@@ -41,13 +49,15 @@ export function ParametresIA() {
   const sauver = async (corps: Record<string, unknown>) => {
     setP(await api<Parametres>('/ia', 'PUT', corps));
     setCle('');
+    await chargerModeles();
   };
 
   const enregistrer = (e: FormEvent) => {
     e.preventDefault();
     if (!p) return;
     lancer('enregistrer', async () => {
-      await sauver({ actif: p.actif, modele: p.modele.trim(), consignes: p.consignes, cle: cle || undefined });
+      const { actif, modele, consignes, consignesCommentaire } = p;
+      await sauver({ actif, modele, consignes, consignesCommentaire, cle: cle || undefined });
       return 'Paramètres enregistrés';
     });
   };
@@ -80,15 +90,42 @@ export function ParametresIA() {
             <FormInput id="ia-cle" type="password" autoComplete="off" label="Clé d'API Gemini" value={cle} onChange={(e) => setCle(e.target.value)}
               placeholder={p.cleDefinie ? `Clé enregistrée (…${p.cleFin}) : laisser vide pour la conserver` : 'Aucune clé enregistrée'}
               helperText="Conservée chiffrée sur le serveur, jamais renvoyée au navigateur." />
-            <FormInput id="ia-modele" label="Modèle" value={p.modele} required onChange={(e) => setP({ ...p, modele: e.target.value })} />
-            <Textarea label="Consignes de l'entreprise (ajoutées à chaque demande)" rows={5} maxLength={4000} showCharCount
-              value={p.consignes} onChange={(e) => setP({ ...p, consignes: e.target.value })} />
+            <FormSelect
+              id="ia-modele"
+              label="Modèle"
+              value={p.modele}
+              options={(liste.modeles.includes(p.modele) ? liste.modeles : [p.modele, ...liste.modeles]).map((m) => ({ value: m, label: m }))}
+              onChange={(e) => e.target.value && setP({ ...p, modele: e.target.value })}
+            />
+            <p className="!mt-1 text-xs text-gray-500">
+              {liste.enDirect
+                ? 'Liste fournie par Google pour votre clé.'
+                : 'Liste indicative. Enregistrez une clé valide pour obtenir les modèles disponibles.'}
+            </p>
+            {(
+              [
+                ['consignes', "Consignes pour l'analyse d'une évaluation"],
+                ['consignesCommentaire', "Consignes pour l'aide au commentaire manager"],
+              ] as const
+            ).map(([champ, libelle]) => (
+              <div key={champ} className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <Textarea id={`ia-${champ}`} label={libelle} rows={6} maxLength={4000} showCharCount value={p[champ]}
+                    onChange={(e) => setP({ ...p, [champ]: e.target.value })} />
+                </div>
+                <IconButton label="Rétablir le texte par défaut" icon={<RotateCcw size={18} />} className="mt-7"
+                  disabled={p[champ] === p.defauts[champ]} onClick={() => setP({ ...p, [champ]: p.defauts[champ] })} />
+              </div>
+            ))}
+            <p className="text-xs text-gray-500">
+              Les réponses de l'évaluation et le format de la réponse attendue sont ajoutés automatiquement.
+            </p>
             <div className="flex flex-wrap justify-end gap-3">
-              {p.cleDefinie && <Button type="button" variant="ghost" onClick={supprimerCle}>Supprimer la clé</Button>}
-              <Button type="button" variant="outline" onClick={tester} disabled={!p.cleDefinie} isLoading={action === 'tester'}>Tester</Button>
-              <Button type="submit" isLoading={action === 'enregistrer'}>Enregistrer</Button>
+              {p.cleDefinie && <IconButton label="Supprimer la clé" icon={<Trash2 size={18} />} onClick={supprimerCle} />}
+              <IconButton variant="outline" label="Tester la connexion" icon={<PlugZap size={18} />} onClick={tester} disabled={!p.cleDefinie} isLoading={action === 'tester'} />
+              <IconButton type="submit" variant="primary" label="Enregistrer" icon={<Save size={18} />} isLoading={action === 'enregistrer'} />
             </div>
-            <p className="text-right text-xs text-gray-500">« Tester » utilise la clé et le modèle enregistrés.</p>
+            <p className="text-right text-xs text-gray-500">Le test de connexion utilise la clé et le modèle enregistrés.</p>
           </form>
         )}
       </Card>
