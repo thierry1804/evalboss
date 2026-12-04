@@ -6,8 +6,8 @@ import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { FormDatePicker, FormInput, FormSelect } from '../../components/forms';
 import { supabase } from '../../lib/supabase';
-import { optionsNiveaux, optionsPostes } from '../../lib/referentiels';
-import { Collaborateur, lireFichier, telechargerModele } from '../../lib/importCollaborateurs';
+import { chargerReferentiels, optionsNiveaux, optionsPostes } from '../../lib/referentiels';
+import { Collaborateur, Import, lireFichier, telechargerModele } from '../../lib/importCollaborateurs';
 import { PROFIL_LABELS, NIVEAU_SENIORITE_LABELS } from '../../types';
 import { formatDate } from '../../lib/utils';
 import { Message, EtatMessage, erreur, succes } from './communs';
@@ -18,7 +18,7 @@ export function Collaborateurs() {
   const [liste, setListe] = useState<Collaborateur[]>([]);
   const [recherche, setRecherche] = useState('');
   const [message, setMessage] = useState<EtatMessage>(null);
-  const [apercu, setApercu] = useState<{ lignes: Collaborateur[]; erreurs: string[] } | null>(null);
+  const [apercu, setApercu] = useState<Import | null>(null);
   const [form, setForm] = useState<Collaborateur | null>(null);
   const [nouveau, setNouveau] = useState(false);
   const [enCours, setEnCours] = useState(false);
@@ -49,11 +49,24 @@ export function Collaborateurs() {
     if (!apercu) return;
     setEnCours(true);
     const maintenant = new Date().toISOString();
-    const { error } = await supabase
-      .from('collaborateurs')
-      .upsert(apercu.lignes.map((l) => ({ ...l, updated_at: maintenant })), { onConflict: 'matricule' });
+    const { lignes, nouveauxPostes } = apercu;
+    // Les postes manquants doivent exister avant les collaborateurs qui les référencent
+    let { error } = nouveauxPostes.length
+      ? await supabase
+          .from('postes')
+          .upsert(nouveauxPostes.map((p) => ({ ...p, ordre: 100 })), { onConflict: 'code', ignoreDuplicates: true })
+      : { error: null };
+    if (!error) {
+      await chargerReferentiels();
+      ({ error } = await supabase
+        .from('collaborateurs')
+        .upsert(lignes.map((l) => ({ ...l, updated_at: maintenant })), { onConflict: 'matricule' }));
+    }
     setEnCours(false);
-    setMessage(error ? erreur(error) : succes(`${apercu.lignes.length} collaborateur(s) importé(s)`));
+    const postesCrees = nouveauxPostes.length
+      ? `, ${nouveauxPostes.length} poste(s) créé(s). Ajoutez leurs questions dans « Questionnaire »`
+      : '';
+    setMessage(error ? erreur(error) : succes(`${lignes.length} collaborateur(s) importé(s)${postesCrees}`));
     setApercu(null);
     await charger();
   };
@@ -124,6 +137,15 @@ export function Collaborateurs() {
         <p className="mb-3 text-gray-700">
           <strong>{apercu?.lignes.length}</strong> ligne(s) prête(s). Les matricules déjà présents seront mis à jour.
         </p>
+        {apercu && apercu.nouveauxPostes.length > 0 && (
+          <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
+            <p className="font-semibold">{apercu.nouveauxPostes.length} poste(s) seront créés :</p>
+            <ul className="my-2 max-h-40 list-disc overflow-y-auto pl-5">
+              {apercu.nouveauxPostes.map((p) => <li key={p.code}>{p.libelle}</li>)}
+            </ul>
+            <p>Sans question, un poste ne permet pas encore de démarrer une évaluation.</p>
+          </div>
+        )}
         {apercu && apercu.erreurs.length > 0 && (
           <ul className="mb-4 max-h-48 overflow-y-auto rounded-lg border border-yellow-200 bg-yellow-50 p-3 text-sm text-yellow-800">
             {apercu.erreurs.map((texte) => <li key={texte}>{texte}</li>)}

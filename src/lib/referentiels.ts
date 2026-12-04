@@ -37,6 +37,10 @@ export async function chargerReferentiels() {
   });
 }
 
+// Code technique d'un poste ou d'un niveau, dérivé de son libellé
+export const enCode = (libelle: string) =>
+  libelle.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+
 const options = (liste: { code: string; libelle: string; actif: boolean }[]) =>
   liste.filter((x) => x.actif).map((x) => ({ value: x.code, label: x.libelle }));
 

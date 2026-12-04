@@ -7,7 +7,7 @@ import { Modal } from '../../components/ui/Modal';
 import { Textarea } from '../../components/ui/Textarea';
 import { FormInput } from '../../components/forms';
 import { supabase } from '../../lib/supabase';
-import { chargerReferentiels, Niveau, Poste } from '../../lib/referentiels';
+import { chargerReferentiels, enCode, Niveau, Poste } from '../../lib/referentiels';
 import { Message, EtatMessage, erreur, succes } from './communs';
 
 type Table = 'postes' | 'niveaux_seniorite';
@@ -16,9 +16,6 @@ interface Edition {
   table: Table;
   element: Element | null;
 }
-
-const enCode = (libelle: string) =>
-  libelle.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 
 export function Referentiels() {
   const [donnees, setDonnees] = useState<Record<Table, Element[]>>({ postes: [], niveaux_seniorite: [] });

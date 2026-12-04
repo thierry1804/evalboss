@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { PROFIL_LABELS, NIVEAU_SENIORITE_LABELS } from '../types';
+import { enCode } from './referentiels';
 
 export interface Collaborateur {
   matricule: string;
@@ -47,7 +48,18 @@ function lireDate(valeur: unknown): string | null | undefined {
 const chercherCode = (libelles: Record<string, string>, valeur: string) =>
   Object.entries(libelles).find(([code, libelle]) => [normaliser(code), normaliser(libelle), normaliser(libelle.replace(/\(.*\)/, ''))].includes(normaliser(valeur)))?.[0];
 
-export async function lireFichier(fichier: File): Promise<{ lignes: Collaborateur[]; erreurs: string[] }> {
+export interface NouveauPoste {
+  code: string;
+  libelle: string;
+}
+
+export interface Import {
+  lignes: Collaborateur[];
+  erreurs: string[];
+  nouveauxPostes: NouveauPoste[];
+}
+
+export async function lireFichier(fichier: File): Promise<Import> {
   const csv = /\.csv$/i.test(fichier.name);
   // Les CSV sont décodés en UTF-8 et leurs valeurs laissées en texte (dates au format français)
   const classeur = csv
@@ -56,6 +68,7 @@ export async function lireFichier(fichier: File): Promise<{ lignes: Collaborateu
   const brut = XLSX.utils.sheet_to_json<Record<string, unknown>>(classeur.Sheets[classeur.SheetNames[0]], { defval: '', raw: true });
   const lignes = new Map<string, Collaborateur>();
   const erreurs: string[] = [];
+  const aCreer: Record<string, string> = {};
 
   brut.forEach((ligne, index) => {
     const cellules = new Map(Object.entries(ligne).map(([k, v]) => [normaliser(k), v]));
@@ -70,17 +83,27 @@ export async function lireFichier(fichier: File): Promise<{ lignes: Collaborateu
 
     const textePoste = String(lire('poste')).trim();
     const texteNiveau = String(lire('niveau_seniorite')).trim();
-    const poste = textePoste ? chercherCode(PROFIL_LABELS, textePoste) : null;
+    // Un poste absent des référentiels sera créé à l'import
+    const libellePoste = textePoste.replace(/\s+/g, ' ');
+    const connu = textePoste ? chercherCode({ ...PROFIL_LABELS, ...aCreer }, libellePoste) : null;
+    const poste = connu === undefined ? enCode(libellePoste) : connu;
     const niveau = texteNiveau ? chercherCode(NIVEAU_SENIORITE_LABELS, texteNiveau) : null;
     const date = lireDate(lire('date_integration'));
-    if (poste === undefined) return void erreurs.push(`${numero} : poste inconnu « ${textePoste} »`);
+    if (poste === '') return void erreurs.push(`${numero} : libellé de poste invalide « ${textePoste} »`);
     if (niveau === undefined) return void erreurs.push(`${numero} : niveau inconnu « ${texteNiveau} »`);
     if (date === undefined) return void erreurs.push(`${numero} : date d'intégration illisible`);
     if (lignes.has(matricule)) erreurs.push(`${numero} : matricule ${matricule} en double, dernière valeur retenue`);
+    if (poste && connu === undefined) aCreer[poste] = libellePoste;
     lignes.set(matricule, { matricule, nom, prenom, poste, niveau_seniorite: niveau, date_integration: date });
   });
 
-  return { lignes: [...lignes.values()], erreurs };
+  // Seuls les postes encore utilisés après élimination des doublons sont créés
+  const utilises = new Set([...lignes.values()].map((l) => l.poste));
+  const nouveauxPostes = Object.entries(aCreer)
+    .filter(([code]) => utilises.has(code))
+    .map(([code, libelle]) => ({ code, libelle }));
+
+  return { lignes: [...lignes.values()], erreurs, nouveauxPostes };
 }
 
 export function telechargerModele() {
