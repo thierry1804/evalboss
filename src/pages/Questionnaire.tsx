@@ -6,8 +6,9 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { useEvaluationStore } from '../store/evaluationStore';
 import { useAutoSave } from '../hooks/useAutoSave';
-import { GROUPE_LABELS, GroupeQuestion } from '../types';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { GROUPE_LABELS, PROFIL_LABELS, GroupeQuestion } from '../types';
+import { PageHeader, SURFACE } from '../components/PageHeader';
+import { ArrowLeft, ArrowRight, Lock } from 'lucide-react';
 
 export function Questionnaire() {
   const { evaluationId } = useParams<{ evaluationId: string }>();
@@ -80,50 +81,58 @@ export function Questionnaire() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-4xl mx-auto">
-        {/* Header fixe */}
-        <div className="sticky top-0 z-10 bg-gray-50 pb-4 pt-2 mb-6">
-          <div className="mb-4">
-            <h1 className="text-3xl font-bold text-gray-900 mb-2">
-              Questionnaire d'auto-évaluation
-            </h1>
-            <p className="text-gray-600">
-              {currentEvaluation.collaborateur.prenom} {currentEvaluation.collaborateur.nom} -{' '}
-              {currentEvaluation.collaborateur.poste}
-            </p>
-            {isSubmitted && (
-              <div className="mt-2 bg-yellow-50 border border-yellow-200 text-yellow-800 px-4 py-2 rounded-lg text-sm">
-                ⚠️ Cette évaluation a été soumise et ne peut plus être modifiée.
-              </div>
-            )}
-          </div>
+    <div className="min-h-screen bg-gray-50 pb-12">
+      <PageHeader
+        title="Questionnaire d'auto-évaluation"
+        subtitle={
+          <p>
+            {currentEvaluation.collaborateur.prenom} {currentEvaluation.collaborateur.nom} ·{' '}
+            {PROFIL_LABELS[currentEvaluation.collaborateur.poste]}
+          </p>
+        }
+      />
 
+      {/* Progression et onglets fixes */}
+      <div className="sticky top-0 z-10 -mt-10 px-4 pt-2 sm:px-6 lg:px-8">
+        <div className={`mx-auto max-w-4xl bg-white p-4 shadow-lg shadow-gray-200/60 ${SURFACE}`}>
           <ProgressBar reponses={currentEvaluation.reponses} />
 
-          {/* Onglets fixe */}
-          <div className="flex gap-2 mt-4">
-            {groupes.map((groupe) => (
-              <button
-                key={groupe}
-                onClick={() => {
-                  setCurrentGroupe(groupe);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className={`
-                  flex-1 py-2 px-4 rounded-lg font-medium transition-colors
-                  ${
-                    groupe === currentGroupe
-                      ? 'bg-primary-600 text-white'
-                      : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                  }
-                `}
-              >
-                {GROUPE_LABELS[groupe]}
-              </button>
-            ))}
+          <div className="mt-4 grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1">
+            {groupes.map((groupe) => {
+              const reponses = currentEvaluation.reponses.filter((r) => r.groupe === groupe);
+              const notees = reponses.filter((r) => r.noteCollaborateur >= 1).length;
+              const actif = groupe === currentGroupe;
+              return (
+                <button
+                  key={groupe}
+                  type="button"
+                  aria-pressed={actif}
+                  onClick={() => {
+                    setCurrentGroupe(groupe);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`rounded-lg px-2 py-2 text-xs font-semibold transition-all sm:text-sm ${
+                    actif ? 'bg-white text-primary-700 shadow' : 'text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  <span className="block">{GROUPE_LABELS[groupe]}</span>
+                  <span className="block text-xs font-normal text-gray-500">
+                    {notees}/{reponses.length}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
+      </div>
+
+      <main className="mx-auto mt-6 max-w-4xl px-4 sm:px-6 lg:px-0">
+        {isSubmitted && (
+          <div role="status" className="mb-4 flex gap-3 rounded-xl border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
+            <Lock size={18} className="shrink-0" aria-hidden="true" />
+            <span>Cette évaluation a été soumise et ne peut plus être modifiée.</span>
+          </div>
+        )}
 
         {/* Liste des questions du groupe */}
         <div className="space-y-4">
@@ -141,12 +150,12 @@ export function Questionnaire() {
         </div>
 
         {/* Actions en bas */}
-        <div className="mt-8 flex justify-between items-center">
+        <div className="mt-8 flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
           <Button variant="ghost" onClick={() => navigate('/')}>
             <ArrowLeft size={16} className="mr-2" />
             Retour à l'accueil
           </Button>
-          <Button variant="primary" size="lg" onClick={handleGoToResults}>
+          <Button variant="primary" size="lg" onClick={handleGoToResults} className="rounded-xl shadow-lg shadow-primary-600/25">
             Passer aux résultats
             <ArrowRight size={16} className="ml-2" />
           </Button>
@@ -154,8 +163,8 @@ export function Questionnaire() {
 
         {/* Modal de confirmation si toutes les questions ne sont pas répondues */}
         {showConfirmModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-            <Card className="max-w-md">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 px-4">
+            <Card className="max-w-md rounded-2xl shadow-xl">
               <h3 className="text-lg font-semibold mb-4">
                 Questions non complétées
               </h3>
@@ -163,7 +172,7 @@ export function Questionnaire() {
                 Certaines questions n'ont pas été notées. Souhaitez-vous tout de même
                 continuer vers les résultats ?
               </p>
-              <div className="flex justify-end gap-3">
+              <div className="flex flex-wrap justify-end gap-3">
                 <Button variant="ghost" onClick={() => setShowConfirmModal(false)}>
                   Continuer l'évaluation
                 </Button>
@@ -186,7 +195,7 @@ export function Questionnaire() {
             <p>Vos réponses sont sauvegardées automatiquement toutes les 30 secondes.</p>
           </div>
         )}
-      </div>
+      </main>
     </div>
   );
 }

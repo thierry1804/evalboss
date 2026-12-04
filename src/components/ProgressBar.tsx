@@ -13,20 +13,26 @@ export function ProgressBar({ reponses }: ProgressBarProps) {
   const totalCount = reponses.length;
 
   return (
-    <div className="mb-6">
-      <div className="flex justify-between items-center mb-2">
-        <span className="text-sm font-medium text-gray-700">
-          Progression : {answeredCount}/{totalCount} questions
+    <div>
+      <div className="mb-2 flex items-center justify-between text-sm">
+        <span className="font-medium text-gray-700">
+          {answeredCount}/{totalCount} questions notées
         </span>
-        <span className="text-sm font-medium text-gray-700">{progress}%</span>
+        <span className="font-bold text-primary-700">{progress}%</span>
       </div>
-      <div className="w-full bg-gray-200 rounded-full h-3">
+      <div
+        role="progressbar"
+        aria-label="Progression"
+        aria-valuenow={progress}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="h-2 w-full overflow-hidden rounded-full bg-gray-200"
+      >
         <div
-          className="bg-primary-600 h-3 rounded-full transition-all duration-300"
+          className="h-full rounded-full bg-gradient-to-r from-primary-600 to-ia-purple transition-all duration-300"
           style={{ width: `${progress}%` }}
         />
       </div>
     </div>
   );
 }
-

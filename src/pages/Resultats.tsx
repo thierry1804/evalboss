@@ -11,6 +11,7 @@ import { BarChartComponent } from '../components/charts/BarChart';
 import { generateRecommendations, generateAnalyseCompetences, generateRecommendationsWithGemini, AnalyseCompetences } from '../lib/recommendations';
 import { NIVEAU_IA_LABELS, PROFIL_LABELS } from '../types';
 import { formatDate } from '../lib/utils';
+import { PageHeader, SURFACE } from '../components/PageHeader';
 import { exportEvaluationToPDF } from '../lib/pdfExport';
 import { CheckCircle, AlertCircle, TrendingUp, Sparkles, Download } from 'lucide-react';
 
@@ -207,54 +208,61 @@ export function Resultats() {
 
   const isSubmitted = currentEvaluation.statut === 'soumise' || currentEvaluation.statut === 'validee';
 
-  return (
-    <div className="min-h-screen bg-gray-50 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-6xl mx-auto">
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold text-gray-900 mb-2">Résultats de l'évaluation</h1>
-          <p className="text-gray-600">
-            {currentEvaluation.collaborateur.prenom} {currentEvaluation.collaborateur.nom} -{' '}
-            {PROFIL_LABELS[currentEvaluation.collaborateur.poste]}
-          </p>
-          <p className="text-sm text-gray-500 mt-1">
-            Date de création : {formatDate(currentEvaluation.timestamps.creation)}
-          </p>
-        </div>
+  const scoreCards = [
+    { label: 'Soft Skills', value: scores.softSkills, detail: `${moyenneSoftSkills.toFixed(1)}/5` },
+    { label: 'Hard Skills', value: scores.hardSkills, detail: `${(moyenneHardSkills * 2).toFixed(1)}/10` },
+    { label: 'Performance Projet', value: scores.performanceProjet, detail: `${(moyennePerformanceProjet * 2).toFixed(1)}/10` },
+    { label: 'Compétences IA', value: scores.competencesIA, detail: `${(moyenneIA * 2).toFixed(1)}/10`, ia: true },
+  ];
 
+  return (
+    <div className="min-h-screen bg-gray-50 pb-12">
+      <PageHeader
+        width="max-w-6xl"
+        title="Résultats de l'évaluation"
+        subtitle={
+          <>
+            <p>
+              {currentEvaluation.collaborateur.prenom} {currentEvaluation.collaborateur.nom} ·{' '}
+              {PROFIL_LABELS[currentEvaluation.collaborateur.poste]}
+            </p>
+            <p className="text-sm text-primary-200">
+              Créée le {formatDate(currentEvaluation.timestamps.creation)}
+            </p>
+          </>
+        }
+      />
+
+      <main className="relative mx-auto -mt-10 max-w-6xl px-4 sm:px-6 lg:px-8">
         {/* Scores principaux */}
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-8">
-          <Card className="text-center">
-            <div className="text-3xl font-bold text-primary-600 mb-2">{scores.total.toFixed(1)}%</div>
-            <div className="text-sm text-gray-600">Score Total</div>
-          </Card>
-          <Card className="text-center">
-            <div className="text-3xl font-bold text-gray-700 mb-2">{scores.softSkills.toFixed(1)}%</div>
-            <div className="text-sm text-gray-600">Soft Skills</div>
-            <div className="text-xs text-gray-500 mt-1">{moyenneSoftSkills.toFixed(1)}/5</div>
-          </Card>
-          <Card className="text-center">
-            <div className="text-3xl font-bold text-gray-700 mb-2">{scores.hardSkills.toFixed(1)}%</div>
-            <div className="text-sm text-gray-600">Hard Skills</div>
-            <div className="text-xs text-gray-500 mt-1">{(moyenneHardSkills * 2).toFixed(1)}/10</div>
-          </Card>
-          <Card className="text-center">
-            <div className="text-3xl font-bold text-gray-700 mb-2">{scores.performanceProjet.toFixed(1)}%</div>
-            <div className="text-sm text-gray-600">Performance Projet</div>
-            <div className="text-xs text-gray-500 mt-1">{(moyennePerformanceProjet * 2).toFixed(1)}/10</div>
-          </Card>
-          <Card className="text-center">
-            <div className="text-3xl font-bold text-ia-purple mb-2">{scores.competencesIA.toFixed(1)}%</div>
-            <div className="text-sm text-gray-600 flex items-center justify-center gap-1">
-              <Sparkles size={16} />
-              Compétences IA
-            </div>
-            <div className="text-xs text-gray-500 mt-1">{(moyenneIA * 2).toFixed(1)}/10</div>
-          </Card>
+        <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-5">
+          <div className="col-span-2 rounded-2xl bg-gradient-to-br from-primary-600 to-ia-purple p-6 text-center text-white shadow-lg shadow-primary-600/30 lg:col-span-1">
+            <div className="text-4xl font-bold">{scores.total.toFixed(1)}%</div>
+            <div className="mt-1 text-sm font-medium text-primary-100">Score total</div>
+          </div>
+          {scoreCards.map((card) => (
+            <Card key={card.label} className={`${SURFACE} p-4 text-center`}>
+              <div className={`text-2xl font-bold ${card.ia ? 'text-ia-purple' : 'text-gray-900'}`}>
+                {card.value.toFixed(1)}%
+              </div>
+              <div className="mt-1 flex items-center justify-center gap-1 text-sm text-gray-600">
+                {card.ia && <Sparkles size={14} aria-hidden="true" />}
+                {card.label}
+              </div>
+              <div className="mt-1 text-xs text-gray-500">{card.detail}</div>
+              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-gray-100">
+                <div
+                  className={`h-full rounded-full ${card.ia ? 'bg-ia-purple' : 'bg-primary-600'}`}
+                  style={{ width: `${card.value}%` }}
+                />
+              </div>
+            </Card>
+          ))}
         </div>
 
         {/* Graphiques radar */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
-          <Card>
+          <Card className={SURFACE}>
             <RadarChartComponent
               data={radarData}
               title="Compétences principales"
@@ -262,7 +270,7 @@ export function Resultats() {
               color="#2563eb"
             />
           </Card>
-          <Card>
+          <Card className={SURFACE}>
             <RadarChartComponent
               data={iaRadarData}
               title="Compétences Intelligence Artificielle"
@@ -273,7 +281,7 @@ export function Resultats() {
         </div>
 
         {/* Graphique en barres */}
-        <Card className="mb-8">
+        <Card className={`mb-8 ${SURFACE}`}>
           <BarChartComponent
             data={barData}
             title="Comparaison des scores"
@@ -283,7 +291,7 @@ export function Resultats() {
 
         {/* Analyse et recommandations */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
-          <Card>
+          <Card className={SURFACE}>
             <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
               <CheckCircle className="text-green-600" size={20} />
               Points forts
@@ -307,7 +315,7 @@ export function Resultats() {
             )}
           </Card>
 
-          <Card>
+          <Card className={SURFACE}>
             <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
               <AlertCircle className="text-yellow-600" size={20} />
               Axes d'amélioration
@@ -333,7 +341,7 @@ export function Resultats() {
         </div>
 
         {/* Section IA dédiée */}
-        <Card className="mb-8 bg-gradient-to-r from-ia-purple/10 to-ia-cyan/10 border-2 border-ia-purple/20">
+        <Card className="mb-8 rounded-2xl border border-ia-purple/20 bg-gradient-to-r from-ia-purple/10 to-ia-cyan/10 shadow-sm">
           <div className="flex items-center gap-2 mb-4">
             <Sparkles className="text-ia-purple" size={24} />
             <h3 className="text-xl font-semibold text-gray-900">Compétences Intelligence Artificielle</h3>
@@ -395,7 +403,7 @@ export function Resultats() {
         </Card>
 
         {/* Recommandations prioritaires */}
-        <Card className="mb-8">
+        <Card className={`mb-8 ${SURFACE}`}>
           <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
             <TrendingUp className="text-primary-600" size={20} />
             Recommandations prioritaires
@@ -421,7 +429,7 @@ export function Resultats() {
 
         {/* Commentaire final */}
         {!isSubmitted && (
-          <Card className="mb-8">
+          <Card className={`mb-8 ${SURFACE}`}>
             <h3 className="text-lg font-semibold mb-4">Commentaire final (optionnel)</h3>
             <Textarea
               value={commentaireFinal}
@@ -435,13 +443,14 @@ export function Resultats() {
         )}
 
         {/* Actions */}
-        <div className="flex justify-between items-center">
+        <div className="flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
           <Button variant="ghost" onClick={() => navigate(`/questionnaire/${currentEvaluation.id}`)}>
             ← Retour au questionnaire
           </Button>
-          <div className="flex gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row">
             <Button
               variant="outline"
+              className="rounded-xl"
               onClick={async () => {
                 try {
                   // Passer l'analyse déjà chargée pour éviter de la régénérer
@@ -459,6 +468,7 @@ export function Resultats() {
               <Button
                 variant="primary"
                 size="lg"
+                className="rounded-xl shadow-lg shadow-primary-600/25"
                 onClick={() => setShowSubmitModal(true)}
                 isLoading={isSubmitting}
               >
@@ -499,7 +509,7 @@ export function Resultats() {
             </p>
           </div>
         </Modal>
-      </div>
+      </main>
     </div>
   );
 }

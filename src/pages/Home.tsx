@@ -69,8 +69,7 @@ export function Home() {
 
   const prefillFromHistory = async (matricule: string) => {
     const { data, error } = await supabase
-      .rpc('prefill_collaborateur', { p_matricule: matricule })
-      .maybeSingle<Record<string, string | null>>();
+      .rpc('prefill_collaborateur', { p_matricule: matricule });
 
     // Ignorer les réponses arrivées après une nouvelle saisie
     if (latestMatricule.current !== matricule) return;
@@ -78,15 +77,17 @@ export function Home() {
       console.error('Erreur lors du pré-remplissage:', error);
       return;
     }
+    // La fonction renvoie une liste vide pour un matricule inconnu
+    const row: Record<string, string | null> | undefined = data?.[0];
     applyPrefill(
-      data
+      row
         ? {
-            nom: data.nom ?? '',
-            prenom: data.prenom ?? '',
-            poste: data.poste ?? '',
-            niveauSeniorite: data.niveau_seniorite ?? '',
-            dateIntegration: data.date_integration ?? '',
-            dateDerniereEval: data.date_derniere_eval ?? '',
+            nom: row.nom ?? '',
+            prenom: row.prenom ?? '',
+            poste: row.poste ?? '',
+            niveauSeniorite: row.niveau_seniorite ?? '',
+            dateIntegration: row.date_integration ?? '',
+            dateDerniereEval: row.date_derniere_eval ?? '',
           }
         : {}
     );
