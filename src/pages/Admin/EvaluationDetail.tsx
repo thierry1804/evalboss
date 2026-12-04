@@ -1,19 +1,22 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
+import { AdminLayout, HEADER_BUTTON } from '../../components/AdminLayout';
+import { SURFACE } from '../../components/PageHeader';
+import { STATUT_AFFICHE, statutEffectif } from '../../lib/statut';
 import { Textarea } from '../../components/ui/Textarea';
 import { RadarChartComponent } from '../../components/charts/RadarChart';
 import { BarChartComponent } from '../../components/charts/BarChart';
 import { Evaluation, Reponse, ScoreDetail, AnalyseGemini } from '../../types';
-import { PROFIL_LABELS, NIVEAU_IA_LABELS, NOTE_LABELS, GROUPE_LABELS, GroupeQuestion } from '../../types';
+import { PROFIL_LABELS, NIVEAU_SENIORITE_LABELS, NIVEAU_IA_LABELS, NOTE_LABELS, GROUPE_LABELS, GroupeQuestion } from '../../types';
 import { formatDate, calculateAnciennete } from '../../lib/utils';
 import { calculateManagerScores, isManagerEvaluationComplete } from '../../lib/scoreCalculator';
 import { generateAnalyseCompetences, generateRecommendationsWithGemini } from '../../lib/recommendations';
 import { generateManagerCommentSuggestion } from '../../lib/gemini';
-import { Sparkles, ArrowLeft, Save, CheckCircle, AlertCircle, TrendingUp, Loader2, Wand2 } from 'lucide-react';
+import { Sparkles, ArrowLeft, FileDown, Save, CheckCircle, AlertCircle, TrendingUp, Loader2, Wand2 } from 'lucide-react';
 
 export function EvaluationDetail() {
   const { id } = useParams<{ id: string }>();
@@ -569,36 +572,28 @@ export function EvaluationDetail() {
     .filter((e) => e !== null && (e?.ecart || 0) > 1)
     .sort((a, b) => (b?.ecart || 0) - (a?.ecart || 0));
 
-  return (
-    <div className="min-h-screen bg-gray-50 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto">
-        <div className="mb-6 flex justify-between items-center">
-          <div>
-            <Button variant="ghost" onClick={() => navigate('/admin/evaluations')}>
-              <ArrowLeft size={16} className="mr-2" />
-              Retour à la liste
-            </Button>
-            <h1 className="text-3xl font-bold text-gray-900 mt-4 mb-2">
-              Détail de l'évaluation
-            </h1>
-            <p className="text-gray-600">
-              {evaluation.collaborateur.prenom} {evaluation.collaborateur.nom} -{' '}
-              {PROFIL_LABELS[evaluation.collaborateur.poste]}
-            </p>
-          </div>
-          <Button 
-            variant="primary" 
-            onClick={saveManagerEvaluation} 
-            isLoading={isSaving}
-            disabled={!isManagerEvaluationComplete(managerReponses)}
-          >
-            <Save size={16} className="mr-2" />
-            Sauvegarder
-          </Button>
-        </div>
+  const questionsNotees = managerReponses.filter((r) => r.noteManager !== undefined).length;
+  const statutAffiche = STATUT_AFFICHE[statutEffectif(evaluation.statut, Boolean(scoresMgr))];
 
+  return (
+    <AdminLayout
+      title={`${evaluation.collaborateur.prenom} ${evaluation.collaborateur.nom}`}
+      subtitle={<p>{PROFIL_LABELS[evaluation.collaborateur.poste]}</p>}
+      actions={
+        <>
+          <button type="button" onClick={() => navigate('/admin/evaluations')} className={HEADER_BUTTON}>
+            <ArrowLeft size={16} aria-hidden="true" />
+            Retour à la liste
+          </button>
+          <Link to={`/evaluation/${id}`} className={HEADER_BUTTON}>
+            <FileDown size={16} aria-hidden="true" />
+            Aperçu et export PDF
+          </Link>
+        </>
+      }
+    >
         {/* Informations collaborateur */}
-        <Card className="mb-6">
+        <Card className={`mb-6 ${SURFACE}`}>
           <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
             <div>
               <p className="text-sm text-gray-500">Matricule</p>
@@ -606,7 +601,7 @@ export function EvaluationDetail() {
             </div>
             <div>
               <p className="text-sm text-gray-500">Niveau</p>
-              <p className="font-medium">{evaluation.collaborateur.niveauSeniorite}</p>
+              <p className="font-medium">{NIVEAU_SENIORITE_LABELS[evaluation.collaborateur.niveauSeniorite]}</p>
             </div>
             <div>
               <p className="text-sm text-gray-500">Date d'intégration</p>
@@ -626,15 +621,13 @@ export function EvaluationDetail() {
             </div>
             <div>
               <p className="text-sm text-gray-500">Statut</p>
-              <Badge variant={evaluation.statut === 'validee' ? 'success' : 'info'}>
-                {evaluation.statut}
-              </Badge>
+              <Badge variant={statutAffiche.variant}>{statutAffiche.label}</Badge>
             </div>
           </div>
         </Card>
 
         {/* Scores collaborateur - toujours affichés */}
-        <Card className="mb-6">
+        <Card className={`mb-6 ${SURFACE}`}>
           <h3 className="text-lg font-semibold mb-4">Scores Auto-évaluation</h3>
           <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
             <div className="text-center">
@@ -669,7 +662,7 @@ export function EvaluationDetail() {
 
         {/* Scores manager - affichés seulement si le manager a donné des notes */}
         {scoresMgr && (
-          <Card className="mb-6">
+          <Card className={`mb-6 ${SURFACE}`}>
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold">
                 Scores Manager{managerName ? ` - ${managerName}` : ''}
@@ -715,7 +708,7 @@ export function EvaluationDetail() {
         {/* Comparaison graphique - affichée seulement si le manager a donné des notes */}
         {scoresMgr && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-            <Card>
+            <Card className={SURFACE}>
               <RadarChartComponent
                 data={radarDataAuto}
                 secondData={radarDataManager}
@@ -723,7 +716,7 @@ export function EvaluationDetail() {
                 secondDataKey="value2"
               />
             </Card>
-            <Card>
+            <Card className={SURFACE}>
               <BarChartComponent
                 data={barData}
                 title="Comparaison détaillée"
@@ -736,7 +729,7 @@ export function EvaluationDetail() {
 
         {/* Écarts significatifs */}
         {ecarts.length > 0 && (
-          <Card className="mb-6">
+          <Card className={`mb-6 ${SURFACE}`}>
             <h3 className="text-lg font-semibold mb-4">Écarts significatifs (&gt; 1 point)</h3>
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200">
@@ -782,7 +775,7 @@ export function EvaluationDetail() {
         )}
 
         {/* Questions avec saisie manager - Par onglets */}
-        <Card className="mb-6">
+        <Card className={`mb-6 ${SURFACE}`}>
           <div className="flex items-center justify-between mb-6">
             <div>
               <h3 className="text-lg font-semibold">
@@ -802,7 +795,7 @@ export function EvaluationDetail() {
           </div>
           
           {/* Onglets pour les rubriques */}
-          <div className="flex gap-2 mb-6">
+          <div className="mb-6 grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1">
             {(['soft_skills', 'hard_skills', 'performance_projet'] as GroupeQuestion[]).map((groupe) => (
               <button
                 key={groupe}
@@ -810,11 +803,11 @@ export function EvaluationDetail() {
                   setCurrentGroupe(groupe);
                 }}
                 className={`
-                  flex-1 py-2 px-4 rounded-lg font-medium transition-colors
+                  rounded-lg px-2 py-2 text-xs font-semibold transition-all sm:text-sm
                   ${
                     groupe === currentGroupe
-                      ? 'bg-primary-600 text-white'
-                      : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                      ? 'bg-white text-primary-700 shadow'
+                      : 'text-gray-600 hover:text-gray-900'
                   }
                 `}
               >
@@ -848,7 +841,7 @@ export function EvaluationDetail() {
                     </div>
                   </div>
 
-                  <div className="ml-6 space-y-4">
+                  <div className="space-y-4 sm:ml-6">
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">
                         Votre note (1-5)
@@ -860,11 +853,11 @@ export function EvaluationDetail() {
                             type="button"
                             onClick={() => handleManagerNoteChange(reponse.id, note)}
                             className={`
-                              px-4 py-2 rounded-lg font-medium transition-colors
+                              h-11 w-11 rounded-xl font-semibold transition-all
                               ${
                                 reponse.noteManager === note
-                                  ? 'bg-primary-600 text-white'
-                                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                                  ? 'bg-primary-600 text-white shadow-lg shadow-primary-600/30'
+                                  : 'border border-gray-200 bg-white text-gray-700 hover:border-primary-400 hover:bg-primary-50'
                               }
                             `}
                           >
@@ -890,7 +883,7 @@ export function EvaluationDetail() {
         </Card>
 
         {/* Commentaire manager global */}
-        <Card className="mb-6">
+        <Card className={`mb-6 ${SURFACE}`}>
           <div className="flex justify-between items-start mb-4">
             <div>
               <h3 className="text-lg font-semibold">
@@ -930,7 +923,7 @@ export function EvaluationDetail() {
 
         {/* Analyse IA */}
         {!analyseIA && !isGeneratingAnalyse && (
-          <Card className="mb-6">
+          <Card className={`mb-6 ${SURFACE}`}>
             <div className="text-center py-8">
               <Sparkles className="mx-auto text-ia-purple mb-4" size={48} />
               <h3 className="text-lg font-semibold text-gray-900 mb-2">
@@ -952,7 +945,7 @@ export function EvaluationDetail() {
         )}
 
         {isGeneratingAnalyse && (
-          <Card className="mb-6">
+          <Card className={`mb-6 ${SURFACE}`}>
             <div className="text-center py-8">
               <Loader2 className="mx-auto text-primary-600 mb-4 animate-spin" size={48} />
               <h3 className="text-lg font-semibold text-gray-900 mb-2">
@@ -968,7 +961,7 @@ export function EvaluationDetail() {
         {analyseIA && (
           <>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-              <Card>
+              <Card className={SURFACE}>
                 <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
                   <CheckCircle className="text-green-600" size={20} />
                   Points forts
@@ -987,7 +980,7 @@ export function EvaluationDetail() {
                 )}
               </Card>
 
-              <Card>
+              <Card className={SURFACE}>
                 <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
                   <AlertCircle className="text-yellow-600" size={20} />
                   Axes d'amélioration
@@ -1009,7 +1002,7 @@ export function EvaluationDetail() {
 
             {/* Recommandations prioritaires */}
             {analyseIA.recommandationsPrioritaires.length > 0 && (
-              <Card className="mb-6">
+              <Card className={`mb-6 ${SURFACE}`}>
                 <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
                   <TrendingUp className="text-primary-600" size={20} />
                   Recommandations prioritaires
@@ -1029,7 +1022,7 @@ export function EvaluationDetail() {
 
             {/* Plan de progression */}
             {analyseIA.planProgression.length > 0 && (
-              <Card className="mb-6 bg-gradient-to-r from-ia-purple/10 to-ia-cyan/10 border-2 border-ia-purple/20">
+              <Card className="mb-6 rounded-2xl border border-ia-purple/20 bg-gradient-to-r from-ia-purple/10 to-ia-cyan/10 shadow-sm">
                 <div className="flex items-center gap-2 mb-4">
                   <Sparkles className="text-ia-purple" size={24} />
                   <h3 className="text-xl font-semibold text-gray-900">Plan de progression (6-12 mois)</h3>
@@ -1049,7 +1042,7 @@ export function EvaluationDetail() {
 
             {/* Analyse détaillée */}
             {analyseIA.analyseDetaillee && (
-              <Card className="mb-6">
+              <Card className={`mb-6 ${SURFACE}`}>
                 <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
                   <Sparkles className="text-ia-purple" size={20} />
                   Analyse détaillée par l'IA
@@ -1069,8 +1062,26 @@ export function EvaluationDetail() {
           </>
         )}
 
-      </div>
-    </div>
+        {/* Barre d'enregistrement toujours visible */}
+        <div className={`sticky bottom-3 z-20 flex flex-col gap-3 bg-white/95 p-4 shadow-xl backdrop-blur sm:flex-row sm:items-center sm:justify-between ${SURFACE}`}>
+          <p className="text-sm text-gray-600">
+            <strong className="text-gray-900">
+              {questionsNotees}/{managerReponses.length}
+            </strong>{' '}
+            questions notées par le manager
+            {!isManagerEvaluationComplete(managerReponses) && ' · notez toutes les questions pour enregistrer'}
+          </p>
+          <Button
+            variant="primary"
+            onClick={saveManagerEvaluation}
+            isLoading={isSaving}
+            disabled={!isManagerEvaluationComplete(managerReponses)}
+            className="rounded-xl"
+          >
+            <Save size={16} className="mr-2" />
+            Sauvegarder
+          </Button>
+        </div>
+    </AdminLayout>
   );
 }
-

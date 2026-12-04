@@ -1,8 +1,9 @@
 import { useState, FormEvent, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { PageHeader } from '../../components/PageHeader';
 import { FormInput } from '../../components/forms';
 
 export function Login() {
@@ -22,7 +23,8 @@ export function Login() {
   // Rediriger si déjà connecté
   useEffect(() => {
     if (user) {
-      const from = (location.state as any)?.from?.pathname || '/admin';
+      const origine = (location.state as any)?.from;
+      const from = origine ? origine.pathname + origine.search : '/admin';
       navigate(from, { replace: true });
     }
   }, [user, navigate, location]);
@@ -38,23 +40,17 @@ export function Login() {
     
     if (success) {
       // Rediriger vers la page d'origine ou le dashboard
-      const from = (location.state as any)?.from?.pathname || '/admin';
+      const origine = (location.state as any)?.from;
+      const from = origine ? origine.pathname + origine.search : '/admin';
       navigate(from, { replace: true });
     }
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-md w-full">
-        <Card>
-          <div className="text-center mb-6">
-            <h1 className="text-3xl font-bold text-gray-900 mb-2">
-              Connexion Manager
-            </h1>
-            <p className="text-gray-600">
-              Accédez à l'interface d'administration
-            </p>
-          </div>
+    <div className="min-h-screen bg-gray-50 pb-12">
+      <PageHeader title="Connexion manager" subtitle={<p>Accédez à l'interface d'administration</p>} width="max-w-md" />
+      <main className="relative mx-auto -mt-10 max-w-md px-4">
+        <Card className="rounded-2xl border border-gray-200 p-6 shadow-xl shadow-gray-200/60 sm:p-8">
 
           <form onSubmit={handleSubmit} className="space-y-6">
             {error && (
@@ -86,14 +82,19 @@ export function Login() {
               type="submit"
               variant="primary"
               size="lg"
-              className="w-full"
+              className="w-full rounded-xl shadow-lg shadow-primary-600/25"
               isLoading={loading}
             >
               Se connecter
             </Button>
           </form>
         </Card>
-      </div>
+        <p className="mt-5 text-center text-sm">
+          <Link to="/" className="font-medium text-primary-700 hover:underline">
+            Retour à l'auto-évaluation
+          </Link>
+        </p>
+      </main>
     </div>
   );
 }

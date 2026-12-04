@@ -32,7 +32,9 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
           )}
           {...props}
         >
-          {!props.value && <option value="">Sélectionner...</option>}
+          {!props.value && !options.some((option) => option.value === '') && (
+            <option value="">Sélectionner...</option>
+          )}
           {options.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}

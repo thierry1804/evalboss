@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { Card } from '../../components/ui/Card';
-import { Button } from '../../components/ui/Button';
+import { AdminLayout } from '../../components/AdminLayout';
+import { SURFACE } from '../../components/PageHeader';
+import { STATUT_AFFICHE, statutEffectif } from '../../lib/statut';
 import { FormInput, FormSelect } from '../../components/forms';
 import { Badge } from '../../components/ui/Badge';
 import { PROFIL_LABELS, NIVEAU_IA_LABELS, StatutEvaluation } from '../../types';
 import { formatDateTime } from '../../lib/utils';
-import { Search, Eye, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
+import { Search, ChevronRight, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 
 interface EvaluationListItem {
   id: string;
@@ -37,9 +39,10 @@ export function Evaluations() {
   const [filteredEvaluations, setFilteredEvaluations] = useState<EvaluationListItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const statut = searchParams.get('statut') ?? '';
   const [filters, setFilters] = useState({
     poste: '',
-    statut: '',
     niveauIA: '',
   });
   const [sortConfig, setSortConfig] = useState<{
@@ -56,7 +59,7 @@ export function Evaluations() {
 
   useEffect(() => {
     applyFilters();
-  }, [evaluations, searchTerm, filters, sortConfig]);
+  }, [evaluations, searchTerm, statut, filters, sortConfig]);
 
   const loadEvaluations = async () => {
     setIsLoading(true);
@@ -124,6 +127,8 @@ export function Evaluations() {
     setSortConfig({ key, direction });
   };
 
+  const statutDe = (e: EvaluationListItem) => statutEffectif(e.statut, Boolean(e.scores?.manager));
+
   const applyFilters = () => {
     let filtered = [...evaluations];
 
@@ -144,8 +149,8 @@ export function Evaluations() {
     }
 
     // Filtre par statut
-    if (filters.statut) {
-      filtered = filtered.filter((e) => e.statut === filters.statut);
+    if (statut) {
+      filtered = filtered.filter((e) => statutDe(e) === statut);
     }
 
     // Filtre par niveau IA
@@ -175,8 +180,8 @@ export function Evaluations() {
             bValue = new Date(b.created_at).getTime();
             break;
           case 'statut':
-            aValue = a.statut;
-            bValue = b.statut;
+            aValue = statutDe(a);
+            bValue = statutDe(b);
             break;
           case 'score':
             aValue = a.scores?.autoEvaluation?.total ?? 0;
@@ -218,27 +223,9 @@ export function Evaluations() {
     );
   };
 
-  const getStatutBadgeVariant = (statut: StatutEvaluation) => {
-    switch (statut) {
-      case 'validee':
-        return 'success';
-      case 'soumise':
-        return 'info';
-      default:
-        return 'default';
-    }
-  };
-
   const posteOptions = [
     { value: '', label: 'Tous les postes' },
     ...Object.entries(PROFIL_LABELS).map(([value, label]) => ({ value, label })),
-  ];
-
-  const statutOptions = [
-    { value: '', label: 'Tous les statuts' },
-    { value: 'brouillon', label: 'Brouillon' },
-    { value: 'soumise', label: 'Soumise' },
-    { value: 'validee', label: 'Validée' },
   ];
 
   const niveauIAOptions = [
@@ -246,222 +233,227 @@ export function Evaluations() {
     ...Object.entries(NIVEAU_IA_LABELS).map(([value, label]) => ({ value, label })),
   ];
 
+  const onglets = [
+    { value: '', label: 'Toutes' },
+    { value: 'brouillon', label: 'Brouillons' },
+    { value: 'soumise', label: 'À évaluer' },
+    { value: 'validee', label: 'Validées' },
+  ];
+
+  const columns = [
+    { key: 'collaborateur', label: 'Collaborateur' },
+    { key: 'poste', label: 'Poste' },
+    { key: 'date', label: 'Date' },
+    { key: 'statut', label: 'Statut' },
+    { key: 'score', label: 'Score' },
+    { key: 'scoreIA', label: 'Score IA' },
+    { key: 'scoreManager', label: 'Score manager' },
+  ];
+
+  const filtresActifs = Boolean(searchTerm || statut || filters.poste || filters.niveauIA);
+
+  const reinitialiser = () => {
+    setSearchTerm('');
+    setFilters({ poste: '', niveauIA: '' });
+    setSearchParams({});
+  };
+
+  const ouvrir = (id: string) => navigate(`/admin/evaluations/${id}`);
+
+  const pourcentage = (valeur?: number) => (valeur === undefined ? 'N/A' : `${valeur.toFixed(1)}%`);
+
+  const niveau = (code?: string) =>
+    code ? <Badge variant="ia">{NIVEAU_IA_LABELS[code as keyof typeof NIVEAU_IA_LABELS]}</Badge> : null;
+
+  const badgeStatut = (e: EvaluationListItem) => {
+    const { label, variant } = STATUT_AFFICHE[statutDe(e)];
+    return <Badge variant={variant}>{label}</Badge>;
+  };
+
   return (
-    <div className="min-h-screen bg-gray-50 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto">
-        <div className="mb-6 flex justify-between items-center">
-          <div>
-            <h1 className="text-3xl font-bold text-gray-900 mb-2">Liste des évaluations</h1>
-            <p className="text-gray-600">
-              {filteredEvaluations.length} évaluation(s) trouvée(s)
-            </p>
-          </div>
-          <Button variant="primary" onClick={() => navigate('/admin')}>
-            ← Dashboard
-          </Button>
+    <AdminLayout
+      title="Évaluations"
+      subtitle={
+        <p>
+          {filteredEvaluations.length} sur {evaluations.length} évaluation{evaluations.length > 1 ? 's' : ''}
+        </p>
+      }
+    >
+      {/* Filtres */}
+      <Card className={`mb-6 p-4 ${SURFACE}`}>
+        <div className="mb-4 flex gap-1 overflow-x-auto rounded-xl bg-gray-100 p-1">
+          {onglets.map((onglet) => {
+            const total = onglet.value
+              ? evaluations.filter((e) => statutDe(e) === onglet.value).length
+              : evaluations.length;
+            const actif = statut === onglet.value;
+            return (
+              <button
+                key={onglet.label}
+                type="button"
+                aria-pressed={actif}
+                onClick={() => setSearchParams(onglet.value ? { statut: onglet.value } : {}, { replace: true })}
+                className={`flex-1 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold transition-all ${
+                  actif ? 'bg-white text-primary-700 shadow' : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                {onglet.label} <span className="font-normal text-gray-500">{total}</span>
+              </button>
+            );
+          })}
         </div>
 
-        {/* Filtres */}
-        <Card className="mb-6 p-4">
-          <div className="flex flex-col lg:flex-row gap-3 items-end">
-            {/* Champ de recherche */}
-            <div className="flex-1 w-full lg:w-auto min-w-0">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
-                <FormInput
-                  placeholder="Rechercher par nom ou matricule..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-10"
-                />
-              </div>
-            </div>
-            
-            {/* Filtres en ligne compacte */}
-            <div className="flex flex-wrap lg:flex-nowrap gap-3 w-full lg:w-auto">
-              <div className="flex-1 lg:flex-none lg:w-48">
-                <FormSelect
-                  label="Poste"
-                  value={filters.poste}
-                  onChange={(e) => setFilters({ ...filters, poste: e.target.value })}
-                  options={posteOptions}
-                />
-              </div>
-              <div className="flex-1 lg:flex-none lg:w-40">
-                <FormSelect
-                  label="Statut"
-                  value={filters.statut}
-                  onChange={(e) => setFilters({ ...filters, statut: e.target.value as StatutEvaluation })}
-                  options={statutOptions}
-                />
-              </div>
-              <div className="flex-1 lg:flex-none lg:w-40">
-                <FormSelect
-                  label="Niveau IA"
-                  value={filters.niveauIA}
-                  onChange={(e) => setFilters({ ...filters, niveauIA: e.target.value })}
-                  options={niveauIAOptions}
-                />
-              </div>
-            </div>
+        <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_14rem_12rem]">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-3 text-gray-400" size={18} aria-hidden="true" />
+            <FormInput
+              aria-label="Rechercher"
+              placeholder="Rechercher par nom ou matricule..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-10"
+            />
           </div>
-        </Card>
+          <FormSelect
+            aria-label="Poste"
+            value={filters.poste}
+            onChange={(e) => setFilters({ ...filters, poste: e.target.value })}
+            options={posteOptions}
+          />
+          <FormSelect
+            aria-label="Niveau IA"
+            value={filters.niveauIA}
+            onChange={(e) => setFilters({ ...filters, niveauIA: e.target.value })}
+            options={niveauIAOptions}
+          />
+        </div>
 
-        {/* Tableau */}
-        <Card>
-          {isLoading ? (
-            <div className="text-center py-12">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600 mx-auto mb-4" />
-              <p className="text-gray-600">Chargement des évaluations...</p>
-            </div>
-          ) : filteredEvaluations.length === 0 ? (
-            <div className="text-center py-12">
-              <p className="text-gray-600">Aucune évaluation trouvée</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th
-                      className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none"
-                      onClick={() => handleSort('collaborateur')}
-                    >
-                      <div className="flex items-center">
-                        Collaborateur
-                        {getSortIcon('collaborateur')}
-                      </div>
-                    </th>
-                    <th
-                      className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none"
-                      onClick={() => handleSort('poste')}
-                    >
-                      <div className="flex items-center">
-                        Poste
-                        {getSortIcon('poste')}
-                      </div>
-                    </th>
-                    <th
-                      className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none"
-                      onClick={() => handleSort('date')}
-                    >
-                      <div className="flex items-center">
-                        Date
-                        {getSortIcon('date')}
-                      </div>
-                    </th>
-                    <th
-                      className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none"
-                      onClick={() => handleSort('statut')}
-                    >
-                      <div className="flex items-center">
-                        Statut
-                        {getSortIcon('statut')}
-                      </div>
-                    </th>
-                    <th
-                      className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none"
-                      onClick={() => handleSort('score')}
-                    >
-                      <div className="flex items-center">
-                        Score
-                        {getSortIcon('score')}
-                      </div>
-                    </th>
-                    <th
-                      className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none"
-                      onClick={() => handleSort('scoreIA')}
-                    >
-                      <div className="flex items-center">
-                        Score IA
-                        {getSortIcon('scoreIA')}
-                      </div>
-                    </th>
-                    <th
-                      className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 select-none"
-                      onClick={() => handleSort('scoreManager')}
-                    >
-                      <div className="flex items-center">
-                        Score Manager
-                        {getSortIcon('scoreManager')}
-                      </div>
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {filteredEvaluations.map((evaluation) => (
-                    <tr key={evaluation.id} className="hover:bg-gray-50">
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium text-gray-900">
-                          {evaluation.prenom} {evaluation.nom}
-                        </div>
-                        <div className="text-sm text-gray-500">{evaluation.matricule}</div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                        {PROFIL_LABELS[evaluation.poste as keyof typeof PROFIL_LABELS]}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        {formatDateTime(evaluation.created_at)}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <Badge variant={getStatutBadgeVariant(evaluation.statut)}>
-                          {evaluation.statut}
-                        </Badge>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                        {evaluation.scores?.autoEvaluation?.total?.toFixed(1) || 'N/A'}%
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm text-gray-900">
-                          {evaluation.scores?.autoEvaluation?.competencesIA?.toFixed(1) || 'N/A'}%
-                        </div>
-                        {evaluation.scores?.autoEvaluation?.niveauIA && (
-                          <Badge variant="ia" className="mt-1">
-                            {NIVEAU_IA_LABELS[evaluation.scores.autoEvaluation.niveauIA as keyof typeof NIVEAU_IA_LABELS]}
-                          </Badge>
-                        )}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        {evaluation.scores?.manager ? (
-                          <>
-                            <div className="text-sm text-gray-900 font-medium">
-                              {evaluation.scores.manager.total?.toFixed(1) || 'N/A'}%
-                            </div>
-                            <div className="text-xs text-gray-500 mt-1">
-                              IA: {evaluation.scores.manager.competencesIA?.toFixed(1) || 'N/A'}%
-                            </div>
-                            {evaluation.scores.manager.niveauIA && (
-                              <Badge variant="ia" className="mt-1">
-                                {NIVEAU_IA_LABELS[evaluation.scores.manager.niveauIA as keyof typeof NIVEAU_IA_LABELS]}
-                              </Badge>
-                            )}
-                          </>
-                        ) : (
-                          <span className="text-sm text-gray-400">Non revue</span>
-                        )}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => navigate(`/admin/evaluations/${evaluation.id}`)}
-                        >
-                          <Eye size={16} className="mr-1" />
-                          Voir
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+        {filtresActifs && (
+          <button type="button" onClick={reinitialiser} className="mt-3 text-sm font-medium text-primary-700 hover:underline">
+            Réinitialiser les filtres
+          </button>
+        )}
+      </Card>
+
+      {isLoading ? (
+        <Card className={`py-12 text-center ${SURFACE}`}>
+          <div className="mx-auto mb-4 h-12 w-12 animate-spin rounded-full border-b-2 border-primary-600" />
+          <p className="text-gray-600">Chargement des évaluations...</p>
         </Card>
-      </div>
-    </div>
+      ) : filteredEvaluations.length === 0 ? (
+        <Card className={`py-12 text-center ${SURFACE}`}>
+          <p className="text-gray-600">Aucune évaluation trouvée</p>
+        </Card>
+      ) : (
+        <>
+          {/* Mobile et tablette : cartes */}
+          <ul className="space-y-3 lg:hidden">
+            {filteredEvaluations.map((evaluation) => (
+              <li key={evaluation.id}>
+                <button
+                  type="button"
+                  onClick={() => ouvrir(evaluation.id)}
+                  className={`w-full bg-white p-4 text-left ${SURFACE}`}
+                >
+                  <span className="flex items-start justify-between gap-3">
+                    <span>
+                      <span className="block font-semibold text-gray-900">
+                        {evaluation.prenom} {evaluation.nom}
+                      </span>
+                      <span className="block text-sm text-gray-500">
+                        {evaluation.matricule} · {PROFIL_LABELS[evaluation.poste as keyof typeof PROFIL_LABELS]}
+                      </span>
+                    </span>
+                    {badgeStatut(evaluation)}
+                  </span>
+                  <span className="mt-3 grid grid-cols-3 gap-2 text-sm">
+                    <span>
+                      <span className="block text-xs text-gray-500">Score</span>
+                      {pourcentage(evaluation.scores?.autoEvaluation?.total)}
+                    </span>
+                    <span>
+                      <span className="block text-xs text-gray-500">Score IA</span>
+                      {pourcentage(evaluation.scores?.autoEvaluation?.competencesIA)}
+                    </span>
+                    <span>
+                      <span className="block text-xs text-gray-500">Manager</span>
+                      {evaluation.scores?.manager ? pourcentage(evaluation.scores.manager.total) : 'Non revue'}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          {/* Ordinateur : tableau */}
+          <div className={`hidden overflow-x-auto bg-white lg:block ${SURFACE}`}>
+            <table className="min-w-full divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  {columns.map((column) => (
+                    <th key={column.key} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
+                      <button type="button" onClick={() => handleSort(column.key)} className="flex items-center uppercase hover:text-gray-900">
+                        {column.label}
+                        {getSortIcon(column.key)}
+                      </button>
+                    </th>
+                  ))}
+                  <th className="px-4 py-3">
+                    <span className="sr-only">Ouvrir</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {filteredEvaluations.map((evaluation) => (
+                  <tr key={evaluation.id} onClick={() => ouvrir(evaluation.id)} className="cursor-pointer hover:bg-primary-50">
+                    <td className="px-4 py-3">
+                      <div className="text-sm font-semibold text-gray-900">
+                        {evaluation.prenom} {evaluation.nom}
+                      </div>
+                      <div className="text-sm text-gray-500">{evaluation.matricule}</div>
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-700">
+                      {PROFIL_LABELS[evaluation.poste as keyof typeof PROFIL_LABELS]}
+                    </td>
+                    <td className="px-4 py-3 text-sm text-gray-500">{formatDateTime(evaluation.created_at)}</td>
+                    <td className="whitespace-nowrap px-4 py-3">{badgeStatut(evaluation)}</td>
+                    <td className="px-4 py-3 text-sm font-medium text-gray-900">
+                      {pourcentage(evaluation.scores?.autoEvaluation?.total)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="text-sm text-gray-900">{pourcentage(evaluation.scores?.autoEvaluation?.competencesIA)}</div>
+                      {niveau(evaluation.scores?.autoEvaluation?.niveauIA)}
+                    </td>
+                    <td className="px-4 py-3">
+                      {evaluation.scores?.manager ? (
+                        <>
+                          <div className="text-sm font-medium text-gray-900">{pourcentage(evaluation.scores.manager.total)}</div>
+                          <div className="text-xs text-gray-500">IA : {pourcentage(evaluation.scores.manager.competencesIA)}</div>
+                        </>
+                      ) : (
+                        <span className="text-sm text-gray-400">Non revue</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        aria-label={`Ouvrir l'évaluation de ${evaluation.prenom} ${evaluation.nom}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          ouvrir(evaluation.id);
+                        }}
+                        className="rounded-lg p-2 text-gray-400 hover:bg-white hover:text-primary-700"
+                      >
+                        <ChevronRight size={18} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </AdminLayout>
   );
 }
-
