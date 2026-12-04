@@ -90,7 +90,13 @@ ${fiche ? `\n**Fiche de poste :**\n${fiche}\n` : ''}${veille ? `\n**Notes de vei
 **Règles**
 - Environ ${volumes.soft_skills} questions soft_skills, ${volumes.hard_skills} hard_skills, ${volumes.performance_projet} performance_projet
 - Chaque question désigne une compétence observable, notée de 1 à 5, en une ligne (150 caractères maximum), en français, sans point d'interrogation
-- Pas de doublon, pas de question portant sur deux compétences différentes
+- Une seule compétence par question : jamais deux sujets réunis par « et »
+- Aucune compétence évaluée deux fois, y compris d'une rubrique à l'autre
+- Évaluation complète : couvre toutes les activités de la fiche de poste, la sécurité, la confidentialité des données et la vérification des résultats produits par l'IA
+- Formule des compétences notables à tout niveau de séniorité, sans technologie trop pointue
+- Une question qui change de sujet est une nouvelle question (reference : null) ; reference ne sert qu'à une reformulation de la même compétence
+- Ne retire une question existante que si elle est obsolète ou en doublon
+- categorieIA vaut true uniquement si la compétence porte sur l'intelligence artificielle
 - ${memePoste ? 'Conserve à l\'identique les questions soft_skills et performance_projet toujours pertinentes, pour permettre la comparaison d\'une année à l\'autre' : 'Adapte précisément chaque question au poste'}
 - Actualise les hard_skills selon l'état présent du métier et des outils d'intelligence artificielle${recherche ? ' : recherche sur le web les évolutions récentes avant de répondre' : ''}
 - Au moins un tiers des hard_skills portent sur l'IA (categorieIA : true)

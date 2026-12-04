@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Card } from './ui/Card';
 import { SURFACE } from './PageHeader';
 import { supabase } from '../lib/supabase';
-import { comparerEvaluations, Ligne } from '../lib/comparaison';
+import { cleQuestions, comparerEvaluations, Ligne, QuestionConnue } from '../lib/comparaison';
 import { formatDate } from '../lib/utils';
 import { GROUPE_LABELS, Reponse } from '../types';
 
@@ -49,18 +49,15 @@ async function charger(id: string): Promise<Donnees> {
   if (!a) return { version };
 
   const [avant, apres] = await Promise.all([avecNotesManager(a.id, a.reponses), avecNotesManager(e.id, e.reponses)]);
-  // Les questions des deux versions donnent la référence, par identifiant ou, pour les évaluations anciennes, par texte
-  const versions = [a.questionnaire_id, e.questionnaire_id].filter(Boolean);
-  const references = new Map<string, string>();
-  if (versions.length) {
-    const { data, error } = await supabase.from('questions').select('id, question, reference').in('questionnaire_id', versions);
+  // Tout l'historique des questions : un collaborateur peut avoir changé de poste entre deux évaluations
+  const questions: QuestionConnue[] = [];
+  for (let debut = 0; ; debut += 1000) {
+    const { data, error } = await supabase.from('questions').select('id, question, reference, questionnaire_id').order('id').range(debut, debut + 999);
     if (error) throw error;
-    data.forEach((q) => {
-      references.set(q.id, q.reference);
-      references.set(q.question, q.reference);
-    });
+    questions.push(...data);
+    if (data.length < 1000) break;
   }
-  const cle = (r: Reponse) => references.get(r.questionId) ?? references.get(r.question) ?? r.question;
+  const cle = cleQuestions(questions);
 
   return {
     version,

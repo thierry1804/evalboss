@@ -1,6 +1,6 @@
 // Contrôle de la réponse du modèle avant création d'un brouillon : rien n'est repris sans vérification.
 const GROUPES = { soft_skills: 5, hard_skills: 10, performance_projet: 10 };
-export const VOLUMES = { soft_skills: 8, hard_skills: 14, performance_projet: 7 };
+export const VOLUMES = { soft_skills: 10, hard_skills: 20, performance_projet: 10 };
 
 const normaliser = (t) => t.normalize('NFD').toLowerCase().replace(/[^a-z0-9]+/g, '');
 
