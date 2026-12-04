@@ -407,7 +407,16 @@ export function EvaluationView() {
             analyseDetaillee: analyse.analyseDetaillee,
           }
         : undefined;
-      await exportEvaluationToPDF(evaluation, analyseForPDF);
+      // Les notes et le commentaire du manager sont chargés à part : on les réunit pour le document
+      await exportEvaluationToPDF(
+        {
+          ...evaluation,
+          reponses: managerReponses.length ? managerReponses : evaluation.reponses,
+          scores: { ...evaluation.scores, manager: scoresManager ?? evaluation.scores.manager },
+          commentaires: { ...evaluation.commentaires, manager: commentaireManager || evaluation.commentaires.manager },
+        },
+        analyseForPDF
+      );
     } catch (error) {
       console.error('Erreur lors de l\'export PDF:', error);
       alert('Erreur lors de l\'export PDF. Veuillez réessayer.');

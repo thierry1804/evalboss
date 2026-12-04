@@ -1,560 +1,441 @@
 import jsPDF from 'jspdf';
-import { Evaluation, ScoreDetail, AnalyseGemini } from '../types';
-import { formatDate } from './utils';
-import { PROFIL_LABELS, NIVEAU_IA_LABELS, GROUPE_LABELS, NOTE_LABELS } from '../types';
+import { Evaluation, Reponse, ScoreDetail, GroupeQuestion } from '../types';
+import { calculateAnciennete, formatDate } from './utils';
+import { PROFIL_LABELS, NIVEAU_SENIORITE_LABELS, NIVEAU_IA_LABELS, GROUPE_LABELS, NOTE_LABELS } from '../types';
 import { generateRecommendations, generateAnalyseCompetencesDefault, AnalyseCompetences } from './recommendations';
 
-export async function exportEvaluationToPDF(evaluation: Evaluation, analyse?: AnalyseCompetences) {
-  const doc = new jsPDF();
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  const margin = 20;
-  let yPosition = margin;
+type RGB = [number, number, number];
+const C = {
+  nuit: [15, 23, 42] as RGB,
+  texte: [30, 41, 59] as RGB,
+  gris: [100, 116, 139] as RGB,
+  trait: [226, 232, 240] as RGB,
+  fond: [248, 250, 252] as RGB,
+  auto: [37, 99, 235] as RGB,
+  manager: [124, 58, 237] as RGB,
+  cyan: [34, 211, 238] as RGB,
+  vert: [22, 163, 74] as RGB,
+  ambre: [217, 119, 6] as RGB,
+  rouge: [220, 38, 38] as RGB,
+  blanc: [255, 255, 255] as RGB,
+};
 
-  // Couleurs
-  const primaryColor = [37, 99, 235]; // blue-600
-  const grayColor = [107, 114, 128]; // gray-500
-  const purpleColor = [139, 92, 246]; // purple-500
-  const managerColor = [147, 51, 234]; // purple-600 pour manager
+const MARGE = 15;
+const HAUT = 20; // début du contenu à partir de la page 2
+const BAS = 18; // réservé au pied de page
+const GROUPES: GroupeQuestion[] = ['soft_skills', 'hard_skills', 'performance_projet'];
 
-  // Fonction pour ajouter une nouvelle page si nécessaire
-  const checkPageBreak = (requiredHeight: number) => {
-    if (yPosition + requiredHeight > pageHeight - margin) {
-      doc.addPage();
-      yPosition = margin;
-      return true;
-    }
-    return false;
-  };
+// Les polices intégrées au PDF ne couvrent que le jeu Windows-1252 : tout autre caractère déforme la ligne
+const net = (t: string) =>
+  String(t ?? '')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/^#+\s*/gm, '')
+    .replace(/[→⇒]/g, '->')
+    .replace(/≥/g, '>=')
+    .replace(/≤/g, '<=')
+    .replace(/[  -  ]/g, ' ')
+    .replace(/[‐-‒−]/g, '-')
+    .replace(/[^\n\x20-\x7e\xa1-\xff€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/g, '')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
 
-  // Fonction pour afficher du texte avec gestion des retours à la ligne
-  const addTextWithLineBreaks = (text: string, x: number, maxWidth: number, lineHeight: number = 7) => {
-    // Diviser le texte par les retours à la ligne explicites
-    const paragraphs = text.split('\n');
-    
-    paragraphs.forEach((paragraph, index) => {
-      // Si le paragraphe est vide (double retour à la ligne), ajouter un espace
-      if (paragraph.trim() === '' && index > 0) {
-        yPosition += lineHeight * 0.5;
-        return;
-      }
-      
-      // Utiliser splitTextToSize pour gérer les lignes trop longues
-      const lines = doc.splitTextToSize(paragraph.trim(), maxWidth);
-      lines.forEach((line: string) => {
-        checkPageBreak(lineHeight);
-        doc.text(line, x, yPosition);
-        yPosition += lineHeight;
-      });
-    });
-  };
+const pct = (v: number) => `${v.toFixed(1).replace('.', ',')} %`;
+const ecartTexte = (d: number) => (Math.abs(d) < 0.05 ? '0' : `${d > 0 ? '+' : ''}${d.toFixed(1).replace('.', ',')}`);
+const clair = ([r, g, b]: RGB, part = 0.9): RGB => [r, g, b].map((v) => Math.round(v + (255 - v) * part)) as RGB;
 
-  // En-tête
-  doc.setFontSize(20);
-  doc.setTextColor(...primaryColor);
-  doc.setFont('helvetica', 'bold');
-  doc.text('Résultats de l\'évaluation', margin, yPosition);
-  yPosition += 10;
+export function construirePDF(evaluation: Evaluation, analyse?: AnalyseCompetences) {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const L = doc.internal.pageSize.getWidth();
+  const H = doc.internal.pageSize.getHeight();
+  const W = L - 2 * MARGE;
+  let y = MARGE;
 
-  // Informations collaborateur
-  doc.setFontSize(12);
-  doc.setTextColor(...grayColor);
-  doc.setFont('helvetica', 'normal');
-  const collaborateurInfo = `${evaluation.collaborateur.prenom} ${evaluation.collaborateur.nom} - ${PROFIL_LABELS[evaluation.collaborateur.poste]}`;
-  doc.text(collaborateurInfo, margin, yPosition);
-  yPosition += 6;
+  const collab = evaluation.collaborateur;
+  const nomComplet = net(`${collab.prenom} ${collab.nom}`);
+  const poste = net(PROFIL_LABELS[collab.poste] ?? collab.poste);
+  const niveau = net(NIVEAU_SENIORITE_LABELS[collab.niveauSeniorite] ?? collab.niveauSeniorite);
   const dateEval = evaluation.timestamps.soumission || evaluation.timestamps.creation;
-  doc.text(`Date de l'évaluation : ${formatDate(dateEval)}`, margin, yPosition);
-  yPosition += 15;
+  const auto = evaluation.scores.autoEvaluation;
+  const mgr = evaluation.scores.manager;
+  const avecNotesManager = evaluation.reponses.some((r) => r.noteManager);
 
-  const scores = evaluation.scores.autoEvaluation;
-  const scoresMgr = evaluation.scores.manager;
-  const hasManagerEvaluation = !!scoresMgr;
+  const style = (taille: number, couleur: RGB = C.texte, graisse: 'normal' | 'bold' | 'italic' = 'normal') => {
+    doc.setFont('helvetica', graisse);
+    doc.setFontSize(taille);
+    doc.setTextColor(...couleur);
+  };
+  const bloc = (x: number, yy: number, w: number, h: number, couleur: RGB, rayon = 2) => {
+    doc.setFillColor(...couleur);
+    doc.roundedRect(x, yy, w, h, rayon, rayon, 'F');
+  };
+  const trait = (yy: number, x1 = MARGE, x2 = L - MARGE) => {
+    doc.setDrawColor(...C.trait);
+    doc.setLineWidth(0.25);
+    doc.line(x1, yy, x2, yy);
+  };
+  const lignes = (texte: string, largeur: number, taille: number, graisse: 'normal' | 'bold' | 'italic' = 'normal'): string[] => {
+    style(taille, C.texte, graisse);
+    return doc.splitTextToSize(net(texte), largeur);
+  };
+  const nouvellePage = () => {
+    doc.addPage();
+    y = HAUT;
+  };
+  /** Passe à la page suivante si la hauteur demandée ne tient plus. */
+  const reserver = (h: number) => {
+    if (y + h <= H - BAS) return false;
+    nouvellePage();
+    return true;
+  };
 
-  // Générer les recommandations
-  const recommandations = generateRecommendations(evaluation.collaborateur.poste, scores);
-  
-  // Utiliser l'analyse fournie en paramètre, ou celle sauvegardée, ou l'analyse par défaut
-  let analyseData: AnalyseCompetences;
-  if (analyse) {
-    // Utiliser l'analyse passée en paramètre (depuis l'état de la page)
-    analyseData = analyse;
-  } else if (evaluation.analyseGemini) {
-    // Utiliser l'analyse Gemini sauvegardée
-    analyseData = {
-      pointsForts: evaluation.analyseGemini.pointsForts,
-      axesAmelioration: evaluation.analyseGemini.axesAmelioration,
-      recommandationsPrioritaires: evaluation.analyseGemini.recommandationsPrioritaires,
-      analyseDetaillee: evaluation.analyseGemini.analyseDetaillee,
-    };
-  } else {
-    // Utiliser l'analyse par défaut (sans appeler Gemini)
-    analyseData = generateAnalyseCompetencesDefault(scores);
-  }
+  const section = (titre: string, couleur: RGB = C.auto, suite = 20) => {
+    reserver(12 + suite);
+    bloc(MARGE, y, 1.4, 6, couleur, 0.5);
+    style(13, C.nuit, 'bold');
+    doc.text(titre, MARGE + 4, y + 4.8);
+    y += 11;
+  };
 
-  // Calculer les moyennes originales
-  const moyenneSoftSkills = scores.softSkills / 20;
-  const moyenneHardSkills = scores.hardSkills / 20;
-  const moyennePerformanceProjet = scores.performanceProjet / 20;
-  const moyenneIA = scores.competencesIA / 20;
-  
-  const moyenneSoftSkillsMgr = scoresMgr ? scoresMgr.softSkills / 20 : 0;
-  const moyenneHardSkillsMgr = scoresMgr ? scoresMgr.hardSkills / 20 : 0;
-  const moyennePerformanceProjetMgr = scoresMgr ? scoresMgr.performanceProjet / 20 : 0;
-  const moyenneIAMgr = scoresMgr ? scoresMgr.competencesIA / 20 : 0;
-
-  // Scores principaux
-  doc.setFontSize(14);
-  doc.setTextColor(0, 0, 0);
-  doc.setFont('helvetica', 'bold');
-  if (hasManagerEvaluation) {
-    doc.text('Scores de l\'évaluation', margin, yPosition);
-  } else {
-    doc.text('Scores principaux', margin, yPosition);
-  }
-  yPosition += 10;
-
-  // Tableau des scores - avec comparaison si manager existe
-  if (hasManagerEvaluation) {
-    // Tableau comparatif avec deux colonnes
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'normal');
-    const rowHeight = 8;
-    const colWidths = [70, 50, 50];
-    const colX = [margin, margin + colWidths[0], margin + colWidths[0] + colWidths[1]];
-
-    // En-têtes du tableau
-    doc.setFont('helvetica', 'bold');
-    doc.text('Catégorie', colX[0], yPosition);
-    doc.setTextColor(...primaryColor);
-    doc.text('Auto-évaluation', colX[1], yPosition);
-    doc.setTextColor(...managerColor);
-    doc.text('Évaluation Manager', colX[2], yPosition);
-    doc.setTextColor(0, 0, 0);
-    yPosition += rowHeight;
-
-    // Ligne de séparation
-    doc.setDrawColor(200, 200, 200);
-    doc.line(margin, yPosition - 2, pageWidth - margin, yPosition - 2);
-    yPosition += 3;
-
-    // Données du tableau comparatif
-    const scoreDataCompare = [
-      ['Score Total', `${scores.total.toFixed(1)}%`, `${scoresMgr.total.toFixed(1)}%`],
-      ['Soft Skills', `${scores.softSkills.toFixed(1)}%`, `${scoresMgr.softSkills.toFixed(1)}%`],
-      ['Hard Skills', `${scores.hardSkills.toFixed(1)}%`, `${scoresMgr.hardSkills.toFixed(1)}%`],
-      ['Performance Projet', `${scores.performanceProjet.toFixed(1)}%`, `${scoresMgr.performanceProjet.toFixed(1)}%`],
-      ['Compétences IA', `${scores.competencesIA.toFixed(1)}%`, `${scoresMgr.competencesIA.toFixed(1)}%`],
-    ];
-
-    scoreDataCompare.forEach((row) => {
-      checkPageBreak(rowHeight + 3);
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(0, 0, 0);
-      doc.text(row[0], colX[0], yPosition);
-      doc.setTextColor(...primaryColor);
-      doc.text(row[1], colX[1], yPosition);
-      doc.setTextColor(...managerColor);
-      doc.text(row[2], colX[2], yPosition);
-      doc.setTextColor(0, 0, 0);
-      yPosition += rowHeight;
-    });
-  } else {
-    // Tableau simple sans comparaison
-    const scoreData = [
-      ['Score Total', `${scores.total.toFixed(1)}%`, ''],
-      ['Soft Skills', `${scores.softSkills.toFixed(1)}%`, `${moyenneSoftSkills.toFixed(1)}/5`],
-      ['Hard Skills', `${scores.hardSkills.toFixed(1)}%`, `${(moyenneHardSkills * 2).toFixed(1)}/10`],
-      ['Performance Projet', `${scores.performanceProjet.toFixed(1)}%`, `${(moyennePerformanceProjet * 2).toFixed(1)}/10`],
-      ['Compétences IA', `${scores.competencesIA.toFixed(1)}%`, `${(moyenneIA * 2).toFixed(1)}/10`],
-    ];
-
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'normal');
-    const rowHeight = 8;
-    const colWidths = [70, 40, 30];
-    const colX = [margin, margin + colWidths[0], margin + colWidths[0] + colWidths[1]];
-
-    // En-têtes du tableau
-    doc.setFont('helvetica', 'bold');
-    doc.text('Catégorie', colX[0], yPosition);
-    doc.text('Score', colX[1], yPosition);
-    doc.text('Détail', colX[2], yPosition);
-    yPosition += rowHeight;
-
-    // Ligne de séparation
-    doc.setDrawColor(200, 200, 200);
-    doc.line(margin, yPosition - 2, pageWidth - margin, yPosition - 2);
-    yPosition += 3;
-
-    // Données du tableau
-    doc.setFont('helvetica', 'normal');
-    scoreData.forEach((row, index) => {
-      checkPageBreak(rowHeight + 3);
-      if (index === 0) {
-        doc.setTextColor(...primaryColor);
-        doc.setFont('helvetica', 'bold');
-      } else {
-        doc.setTextColor(0, 0, 0);
-        doc.setFont('helvetica', 'normal');
-      }
-      doc.text(row[0], colX[0], yPosition);
-      doc.text(row[1], colX[1], yPosition);
-      if (row[2]) {
-        doc.setFontSize(9);
-        doc.setTextColor(...grayColor);
-        doc.text(row[2], colX[2], yPosition);
-        doc.setFontSize(10);
-      }
-      yPosition += rowHeight;
-    });
-  }
-
-  yPosition += 10;
-
-  // Niveau IA
-  checkPageBreak(15);
-  doc.setFontSize(12);
-  doc.setTextColor(...purpleColor);
-  doc.setFont('helvetica', 'bold');
-  doc.text('Niveau Intelligence Artificielle', margin, yPosition);
-  yPosition += 8;
-  doc.setFontSize(11);
-  doc.setFont('helvetica', 'normal');
-  if (hasManagerEvaluation && scoresMgr) {
-    doc.setTextColor(...primaryColor);
-    doc.text(`Auto-évaluation : ${NIVEAU_IA_LABELS[scores.niveauIA]}`, margin, yPosition);
-    yPosition += 7;
-    doc.setTextColor(...managerColor);
-    doc.text(`Évaluation Manager : ${NIVEAU_IA_LABELS[scoresMgr.niveauIA]}`, margin, yPosition);
-    doc.setTextColor(0, 0, 0);
-  } else {
-    doc.setTextColor(0, 0, 0);
-    doc.text(`Niveau actuel : ${NIVEAU_IA_LABELS[scores.niveauIA]}`, margin, yPosition);
-  }
-  yPosition += 15;
-
-  // Analyse des compétences
-  checkPageBreak(30);
-  doc.setFontSize(12);
-  doc.setTextColor(0, 0, 0);
-  doc.setFont('helvetica', 'bold');
-  doc.text('Analyse des compétences', margin, yPosition);
-  yPosition += 10;
-
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'normal');
-
-  // Points forts
-  if (analyseData.pointsForts.length > 0) {
-    doc.setFont('helvetica', 'bold');
-    doc.text('Points forts :', margin, yPosition);
-    yPosition += 7;
-    doc.setFont('helvetica', 'normal');
-    analyseData.pointsForts.forEach((point) => {
-      // Gérer les retours à la ligne dans chaque point
-      const pointLines = doc.splitTextToSize(`• ${point}`, pageWidth - 2 * margin - 5);
-      pointLines.forEach((line: string, lineIndex: number) => {
-        checkPageBreak(7);
-        doc.text(line, margin + 5, yPosition);
-        yPosition += 7;
-      });
-    });
-    yPosition += 3;
-  }
-
-  // Axes d'amélioration
-  if (analyseData.axesAmelioration.length > 0) {
-    checkPageBreak(15);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Axes d\'amélioration :', margin, yPosition);
-    yPosition += 7;
-    doc.setFont('helvetica', 'normal');
-    analyseData.axesAmelioration.forEach((axe) => {
-      // Gérer les retours à la ligne dans chaque axe
-      const axeLines = doc.splitTextToSize(`• ${axe}`, pageWidth - 2 * margin - 5);
-      axeLines.forEach((line: string) => {
-        checkPageBreak(7);
-        doc.text(line, margin + 5, yPosition);
-        yPosition += 7;
-      });
-    });
-    yPosition += 3;
-  }
-
-  // Recommandations prioritaires
-  if (analyseData.recommandationsPrioritaires.length > 0) {
-    checkPageBreak(20);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Recommandations prioritaires :', margin, yPosition);
-    yPosition += 7;
-    doc.setFont('helvetica', 'normal');
-    analyseData.recommandationsPrioritaires.forEach((rec, index) => {
-      // Gérer les retours à la ligne dans chaque recommandation
-      const recLines = doc.splitTextToSize(`${index + 1}. ${rec}`, pageWidth - 2 * margin - 5);
-      recLines.forEach((line: string) => {
-        checkPageBreak(7);
-        doc.text(line, margin + 5, yPosition);
-        yPosition += 7;
-      });
-    });
-  }
-  
-  // Plan de progression de l'analyse Gemini si disponible
-  if (evaluation.analyseGemini?.planProgression && evaluation.analyseGemini.planProgression.length > 0) {
-    checkPageBreak(25);
-    doc.setFontSize(12);
-    doc.setTextColor(...purpleColor);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Plan de progression (6-12 mois)', margin, yPosition);
-    yPosition += 8;
-    doc.setFontSize(10);
-    doc.setTextColor(0, 0, 0);
-    doc.setFont('helvetica', 'normal');
-    evaluation.analyseGemini.planProgression.forEach((etape, index) => {
-      checkPageBreak(7);
-      doc.text(`${index + 1}. ${etape}`, margin + 5, yPosition);
-      yPosition += 7;
-    });
-    yPosition += 5;
-  }
-  
-  // Analyse détaillée si disponible
-  if (analyseData.analyseDetaillee) {
-    checkPageBreak(30);
-    doc.setFontSize(12);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Analyse détaillée', margin, yPosition);
-    yPosition += 8;
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'normal');
-    addTextWithLineBreaks(analyseData.analyseDetaillee, margin, pageWidth - 2 * margin, 7);
-    yPosition += 5;
-  }
-
-  yPosition += 10;
-
-  // Section Compétences IA détaillée
-  checkPageBreak(40);
-  doc.setFontSize(12);
-  doc.setTextColor(...purpleColor);
-  doc.setFont('helvetica', 'bold');
-  doc.text('Compétences Intelligence Artificielle', margin, yPosition);
-  yPosition += 10;
-
-  doc.setFontSize(10);
-  doc.setTextColor(0, 0, 0);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`Recommandation : ${recommandations.titre}`, margin, yPosition);
-  yPosition += 7;
-  addTextWithLineBreaks(recommandations.description, margin, pageWidth - 2 * margin, 7);
-  yPosition += 5;
-
-  // Outils IA recommandés
-  if (recommandations.outils.length > 0) {
-    checkPageBreak(15);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Outils IA recommandés :', margin, yPosition);
-    yPosition += 7;
-    doc.setFont('helvetica', 'normal');
-    recommandations.outils.slice(0, 6).forEach((outil) => {
-      checkPageBreak(7);
-      doc.text(`• ${outil}`, margin + 5, yPosition);
-      yPosition += 7;
-    });
-    yPosition += 3;
-  }
-
-  // Plan de progression
-  if (recommandations.planProgression.length > 0) {
-    checkPageBreak(25);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Plan de progression (6-12 mois) :', margin, yPosition);
-    yPosition += 7;
-    doc.setFont('helvetica', 'normal');
-    recommandations.planProgression.forEach((etape, index) => {
-      checkPageBreak(7);
-      doc.text(`${index + 1}. ${etape}`, margin + 5, yPosition);
-      yPosition += 7;
-    });
-  }
-
-  yPosition += 15;
-
-  // Détails des questions et réponses par groupe
-  const groupes: Array<{ key: 'soft_skills' | 'hard_skills' | 'performance_projet'; label: string }> = [
-    { key: 'soft_skills', label: 'Soft Skills' },
-    { key: 'hard_skills', label: 'Hard Skills' },
-    { key: 'performance_projet', label: 'Performance Projet' },
-  ];
-
-  groupes.forEach((groupe) => {
-    const reponsesGroupe = evaluation.reponses.filter((r) => r.groupe === groupe.key);
-    if (reponsesGroupe.length === 0) return;
-
-    checkPageBreak(30);
-    doc.setFontSize(12);
-    doc.setTextColor(0, 0, 0);
-    doc.setFont('helvetica', 'bold');
-    doc.text(groupe.label, margin, yPosition);
-    yPosition += 10;
-
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'normal');
-    reponsesGroupe.forEach((reponse, index) => {
-      // Calculer la hauteur nécessaire pour cette réponse
-      const questionLines = doc.splitTextToSize(`${index + 1}. ${reponse.question}`, pageWidth - 2 * margin - 10);
-      let requiredHeight = questionLines.length * 6 + 10; // Question + espace
-      if (reponse.categorieIA) requiredHeight += 6; // Badge IA
-      requiredHeight += 6; // Label Auto-évaluation
-      requiredHeight += 6; // Note auto
-      if (reponse.commentaireCollaborateur) {
-        const commentLines = doc.splitTextToSize(`"${reponse.commentaireCollaborateur}"`, pageWidth - 2 * margin - 25);
-        requiredHeight += commentLines.length * 5 + 2;
-      }
-      if (reponse.noteManager !== undefined) {
-        requiredHeight += 10; // Label + Note manager
-        if (reponse.commentaireManager) {
-          const commentMgrLines = doc.splitTextToSize(`"${reponse.commentaireManager}"`, pageWidth - 2 * margin - 25);
-          requiredHeight += commentMgrLines.length * 5;
-        }
-      }
-      requiredHeight += 8; // Espace final
-      
-      checkPageBreak(requiredHeight);
-      
-      // Question
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(0, 0, 0);
-      // Réutiliser questionLines déjà calculé pour le checkPageBreak
-      questionLines.forEach((line: string) => {
-        doc.text(line, margin + 5, yPosition);
-        yPosition += 6;
-      });
-
-      // Badge IA si applicable
-      if (reponse.categorieIA) {
-        doc.setFontSize(8);
-        doc.setTextColor(...purpleColor);
-        doc.text('(Compétence IA)', margin + 5, yPosition);
-        yPosition += 6;
-        doc.setFontSize(9);
-      }
-
-      // Note auto-évaluation
-      yPosition += 3;
-      doc.setFontSize(9);
-      doc.setTextColor(...primaryColor);
-      doc.setFont('helvetica', 'normal');
-      const noteAutoText = `AutNote ${reponse.noteCollaborateur}/5 ${NOTE_LABELS[reponse.noteCollaborateur]}`;
-      doc.text(noteAutoText, margin + 10, yPosition);
-      yPosition += 6;
-
-      // Commentaire collaborateur si présent
-      if (reponse.commentaireCollaborateur) {
-        doc.setFontSize(8);
-        doc.setTextColor(...grayColor);
-        doc.setFont('helvetica', 'italic');
-        const commentText = `"${reponse.commentaireCollaborateur}"`;
-        const commentLines = doc.splitTextToSize(commentText, pageWidth - 2 * margin - 25);
-        commentLines.forEach((line: string) => {
-          checkPageBreak(5);
-          doc.text(line, margin + 15, yPosition);
-          yPosition += 5;
+  const paragraphes = (texte: string, x = MARGE, largeur = W, taille = 9.5, couleur: RGB = C.texte) => {
+    net(texte)
+      .split(/\n+/)
+      .filter(Boolean)
+      .forEach((p) => {
+        const ls = lignes(p, largeur, taille);
+        ls.forEach((l) => {
+          reserver(4.8);
+          style(taille, couleur);
+          doc.text(l, x, y + 3.4);
+          y += 4.8;
         });
-        doc.setFontSize(9);
-        doc.setFont('helvetica', 'normal');
-        yPosition += 2;
+        y += 2.4;
+      });
+  };
+
+  /** Liste à puces ou numérotée ; un « Titre : texte » met le titre en évidence. */
+  const liste = (elements: string[], couleur: RGB, numerotee = false) => {
+    elements.forEach((brut, i) => {
+      const texte = net(brut).replace(/^(\d+[.)]|[-•])\s*/, '');
+      const m = texte.match(/^([^:]{3,80}?) ?: (.+)$/s);
+      const x = MARGE + 8;
+      const titre = m ? lignes(m[1], W - 8, 9.5, 'bold') : [];
+      const corps = lignes(m ? m[2] : texte, W - 8, 9.5);
+      const h = (titre.length + corps.length) * 4.6 + 3;
+      reserver(Math.min(h, 60));
+      if (numerotee) {
+        doc.setFillColor(...couleur);
+        doc.circle(MARGE + 2.6, y + 2.2, 2.6, 'F');
+        style(7.5, C.blanc, 'bold');
+        doc.text(String(i + 1), MARGE + 2.6, y + 3.15, { align: 'center' });
+      } else {
+        doc.setFillColor(...couleur);
+        doc.circle(MARGE + 2.6, y + 2.2, 0.9, 'F');
       }
-
-      // Note manager si présente
-      if (reponse.noteManager !== undefined) {
-        yPosition += 3;
-        doc.setFontSize(9);
-        doc.setTextColor(...managerColor);
-        doc.setFont('helvetica', 'normal');
-        const noteMgrText = `ÉvaNote ${reponse.noteManager}/5 ${NOTE_LABELS[reponse.noteManager]}`;
-        doc.text(noteMgrText, margin + 10, yPosition);
-        yPosition += 6;
-
-        // Commentaire manager si présent
-        if (reponse.commentaireManager) {
-          doc.setFontSize(8);
-          doc.setTextColor(...managerColor);
-          doc.setFont('helvetica', 'italic');
-          const commentMgrText = `"${reponse.commentaireManager}"`;
-          const commentMgrLines = doc.splitTextToSize(commentMgrText, pageWidth - 2 * margin - 25);
-          commentMgrLines.forEach((line: string) => {
-            checkPageBreak(5);
-            doc.text(line, margin + 15, yPosition);
-            yPosition += 5;
-          });
-          doc.setFontSize(9);
-          doc.setFont('helvetica', 'normal');
-        }
-      }
-
-      yPosition += 8;
+      [...titre.map((l) => [l, 'bold'] as const), ...corps.map((l) => [l, 'normal'] as const)].forEach(([l, g]) => {
+        reserver(4.6);
+        style(9.5, C.texte, g);
+        doc.text(l, x, y + 3.2);
+        y += 4.6;
+      });
+      y += 3;
     });
+    y += 2;
+  };
 
-    yPosition += 5;
+  const etiquette = (texte: string, x: number, yy: number, couleur: RGB, taille = 8) => {
+    style(taille, couleur, 'bold');
+    const w = doc.getTextWidth(texte) + 5;
+    bloc(x, yy, w, 5.4, clair(couleur), 2.7);
+    doc.text(texte, x + 2.5, yy + 3.8);
+    return w;
+  };
+
+  // ---------- Bandeau de couverture ----------
+  doc.setFillColor(...C.nuit);
+  doc.rect(0, 0, L, 44, 'F');
+  [C.auto, [79, 70, 229] as RGB, C.manager].forEach((c, i) => {
+    doc.setFillColor(...c);
+    doc.rect((L / 3) * i, 44, L / 3 + 0.5, 1.6, 'F');
+  });
+  style(9, C.cyan, 'bold');
+  doc.text('BOSS · ÉVALUATION 360°', MARGE, 13);
+  style(21, C.blanc, 'bold');
+  doc.text((doc.splitTextToSize(nomComplet, 125) as string[])[0], MARGE, 25);
+  style(11, [219, 234, 254]);
+  doc.text(`${poste} · ${niveau}`, MARGE, 33);
+  style(8, [148, 163, 184]);
+  doc.text("Date de l'évaluation", L - MARGE, 13, { align: 'right' });
+  style(11, C.blanc, 'bold');
+  doc.text(net(formatDate(dateEval)), L - MARGE, 19, { align: 'right' });
+  const statut = mgr ? 'Évaluée par le manager' : evaluation.statut === 'brouillon' ? 'Brouillon' : 'Auto-évaluation soumise';
+  style(8, C.cyan, 'bold');
+  doc.text(statut, L - MARGE, 33, { align: 'right' });
+  y = 53;
+
+  // Identité
+  const infos = [
+    ['Matricule', collab.matricule],
+    ["Date d'intégration", formatDate(collab.dateIntegration)],
+    ['Ancienneté', calculateAnciennete(collab.dateIntegration)],
+    ['Évaluation précédente', collab.dateDerniereEval ? formatDate(collab.dateDerniereEval) : '—'],
+  ];
+  bloc(MARGE, y, W, 15, C.fond);
+  infos.forEach(([libelle, valeur], i) => {
+    const x = MARGE + 4 + (W / 4) * i;
+    style(7.5, C.gris);
+    doc.text(libelle, x, y + 5.5);
+    style(9.5, C.texte, 'bold');
+    doc.text(net(valeur), x, y + 11);
+  });
+  y += 22;
+
+  // ---------- Vue d'ensemble ----------
+  section("Vue d'ensemble", C.auto, 90);
+  const cartes: [string, string, string, RGB][] = [
+    ['Score auto-évaluation', pct(auto.total), `Niveau IA : ${NIVEAU_IA_LABELS[auto.niveauIA]}`, C.auto],
+  ];
+  if (mgr) {
+    cartes.push(['Score manager', pct(mgr.total), `Niveau IA : ${NIVEAU_IA_LABELS[mgr.niveauIA]}`, C.manager]);
+    const d = mgr.total - auto.total;
+    cartes.push(['Écart manager / auto', `${ecartTexte(d)} pts`, Math.abs(d) < 5 ? 'Perceptions proches' : d > 0 ? 'Auto-évaluation plus sévère' : 'Auto-évaluation plus favorable', C.nuit]);
+  } else {
+    cartes.push(['Compétences IA', pct(auto.competencesIA), `Niveau ${NIVEAU_IA_LABELS[auto.niveauIA]}`, C.manager]);
+    cartes.push(['Questions notées', `${evaluation.reponses.filter((r) => r.noteCollaborateur >= 1).length} / ${evaluation.reponses.length}`, 'Échelle de 1 à 5', C.nuit]);
+  }
+  const lc = (W - 8) / 3;
+  cartes.forEach(([titre, valeur, detail, couleur], i) => {
+    const x = MARGE + (lc + 4) * i;
+    bloc(x, y, lc, 25, clair(couleur, 0.93));
+    bloc(x, y, lc, 1.2, couleur, 0.5);
+    style(8, C.gris);
+    doc.text(titre, x + 4, y + 7);
+    style(19, couleur, 'bold');
+    doc.text(valeur, x + 4, y + 16);
+    style(8, C.texte);
+    doc.text(detail, x + 4, y + 21.5);
+  });
+  y += 33;
+
+  // Barres par rubrique
+  const rubriques: [string, keyof ScoreDetail][] = [
+    ['Soft Skills', 'softSkills'],
+    ['Hard Skills', 'hardSkills'],
+    ['Performance Projet', 'performanceProjet'],
+    ['Compétences IA', 'competencesIA'],
+  ];
+  const xBarre = MARGE + 44;
+  const lBarre = W - 44 - (mgr ? 38 : 20);
+  rubriques.forEach(([libelle, cle]) => {
+    const series: [number, RGB][] = [[auto[cle] as number, C.auto]];
+    if (mgr) series.push([mgr[cle] as number, C.manager]);
+    const h = series.length * 5.4 + 5;
+    reserver(h);
+    style(9.5, C.texte, 'bold');
+    doc.text(libelle, MARGE, y + (mgr ? 6 : 3.4));
+    series.forEach(([v, couleur], i) => {
+      const yy = y + i * 5.4;
+      bloc(xBarre, yy, lBarre, 3.8, C.trait, 1.9);
+      if (v > 0) bloc(xBarre, yy, Math.max((lBarre * Math.min(v, 100)) / 100, 3.8), 3.8, couleur, 1.9);
+      style(8.5, couleur, 'bold');
+      doc.text(pct(v), xBarre + lBarre + 18, yy + 3.1, { align: 'right' });
+    });
+    if (mgr) {
+      const d = (mgr[cle] as number) - (auto[cle] as number);
+      style(8, Math.abs(d) < 5 ? C.gris : d > 0 ? C.vert : C.rouge, 'bold');
+      doc.text(ecartTexte(d), L - MARGE, y + 5.8, { align: 'right' });
+    }
+    y += h;
+  });
+  if (mgr) {
+    bloc(xBarre, y, 3, 3, C.auto, 0.6);
+    style(8, C.gris);
+    doc.text('Auto-évaluation', xBarre + 5, y + 2.5);
+    bloc(xBarre + 34, y, 3, 3, C.manager, 0.6);
+    style(8, C.gris);
+    doc.text('Manager', xBarre + 39, y + 2.5);
+    y += 6;
+  }
+  y += 6;
+
+  // ---------- Synthèse ----------
+  const gemini = evaluation.analyseGemini;
+  const donnees: AnalyseCompetences = analyse ?? gemini ?? generateAnalyseCompetencesDefault(auto);
+  const recommandations = generateRecommendations(collab.poste, auto);
+  if (donnees.pointsForts.length) {
+    section('Points forts', C.vert);
+    liste(donnees.pointsForts, C.vert);
+  }
+  if (donnees.axesAmelioration.length) {
+    section("Axes d'amélioration", C.ambre);
+    liste(donnees.axesAmelioration, C.ambre);
+  }
+  if (donnees.recommandationsPrioritaires.length) {
+    section('Recommandations prioritaires', C.auto);
+    liste(donnees.recommandationsPrioritaires, C.auto, true);
+  }
+  const plan = gemini?.planProgression?.length ? gemini.planProgression : recommandations.planProgression;
+  if (plan.length) {
+    section('Plan de progression (6 à 12 mois)', C.manager);
+    liste(plan, C.manager, true);
+  }
+  if (donnees.analyseDetaillee) {
+    section('Analyse détaillée', C.auto);
+    paragraphes(donnees.analyseDetaillee);
+    if (gemini || analyse?.analyseDetaillee) {
+      reserver(5);
+      style(7.5, C.gris, 'italic');
+      doc.text(`Analyse produite par IA à partir de l'auto-évaluation${gemini?.dateGeneration ? ` le ${net(formatDate(gemini.dateGeneration))}` : ''}, à relire avec le manager.`, MARGE, y + 2.5);
+      y += 7;
+    }
+    y += 2;
+  }
+  if (recommandations.outils.length) {
+    section('Outils IA recommandés pour le poste', C.manager, 12);
+    let x = MARGE;
+    recommandations.outils.slice(0, 8).forEach((outil) => {
+      const texte = net(outil);
+      style(8.5, C.manager, 'bold');
+      if (x + doc.getTextWidth(texte) + 5 > L - MARGE) {
+        x = MARGE;
+        y += 7.5;
+        reserver(7);
+      }
+      x += etiquette(texte, x, y, C.manager, 8.5) + 2.5;
+    });
+    y += 13;
+  }
+
+  // ---------- Écarts significatifs ----------
+  const ecarts = evaluation.reponses
+    .filter((r) => r.noteManager && r.noteCollaborateur >= 1 && Math.abs(r.noteManager - r.noteCollaborateur) > 1)
+    .sort((a, b) => Math.abs(b.noteManager! - b.noteCollaborateur) - Math.abs(a.noteManager! - a.noteCollaborateur));
+  if (ecarts.length) {
+    section('Écarts significatifs (plus d’un point)', C.rouge);
+    ecarts.slice(0, 10).forEach((r) => {
+      const ls = lignes(r.question, W - 42, 9);
+      const h = ls.length * 4.4 + 4;
+      reserver(h);
+      style(9);
+      ls.forEach((l, i) => doc.text(l, MARGE, y + 3.2 + i * 4.4));
+      style(9, C.auto, 'bold');
+      doc.text(`Auto ${r.noteCollaborateur}`, L - MARGE - 36, y + 3.2);
+      style(9, C.manager, 'bold');
+      doc.text(`Manager ${r.noteManager}`, L - MARGE, y + 3.2, { align: 'right' });
+      y += h;
+      trait(y - 1.8);
+    });
+    y += 6;
+  }
+
+  // ---------- Commentaires généraux ----------
+  const commentaires: [string, string | undefined, RGB][] = [
+    ['Commentaire du collaborateur', evaluation.commentaires?.collaborateur, C.auto],
+    ['Commentaire du manager', evaluation.commentaires?.manager, C.manager],
+  ];
+  commentaires.forEach(([titre, texte, couleur]) => {
+    if (!texte || !net(texte)) return;
+    // Un commentaire qui tient sur une page n'est pas coupé
+    const hauteur = lignes(texte, W - 8, 9.5).length * 4.8 + 8;
+    section(titre, couleur, hauteur < 150 ? hauteur : 14);
+    const debut = { page: doc.getNumberOfPages(), y };
+    y += 2;
+    paragraphes(texte, MARGE + 5, W - 8);
+    // Filet latéral, sur la partie tenant sur la page courante
+    const haut = doc.getNumberOfPages() === debut.page ? debut.y : HAUT;
+    bloc(MARGE, haut, 1, Math.max(y - haut - 1.5, 4), clair(couleur, 0.6), 0.5);
+    y += 4;
   });
 
-  // Commentaire collaborateur si présent
-  if (evaluation.commentaires?.collaborateur) {
-    checkPageBreak(25);
-    doc.setFontSize(12);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Commentaire collaborateur', margin, yPosition);
-    yPosition += 8;
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'normal');
-    const commentaire = evaluation.commentaires.collaborateur;
-    const splitCommentaire = doc.splitTextToSize(commentaire, pageWidth - 2 * margin);
-    splitCommentaire.forEach((line: string) => {
-      checkPageBreak(7);
-      doc.text(line, margin, yPosition);
-      yPosition += 7;
+  // ---------- Détail des réponses ----------
+  // Nouvelle page, sauf si la page courante est encore largement libre
+  if (y > H * 0.45) nouvellePage();
+  section('Détail des réponses', C.auto, 30);
+  style(8, C.gris);
+  doc.text(`Échelle : ${Object.entries(NOTE_LABELS).map(([n, l]) => `${n} ${l}`).join('   ·   ')}`, MARGE, y);
+  y += 7;
+
+  const colAuto = L - MARGE - (avecNotesManager ? 48 : 24);
+  const colMgr = L - MARGE - 24;
+  const lQuestion = colAuto - MARGE - 14;
+
+  const note = (v: number | undefined, x: number, yy: number, couleur: RGB) => {
+    if (!v || v < 1) {
+      style(8.5, C.gris);
+      doc.text('—', x + 11, yy + 3.2, { align: 'center' });
+      return;
+    }
+    for (let i = 0; i < 5; i++) bloc(x + i * 3.5, yy + 0.7, 2.8, 2.8, i < v ? couleur : C.trait, 0.6);
+    style(8.5, couleur, 'bold');
+    doc.text(String(v), x + 19, yy + 3.2);
+  };
+
+  const enTete = (titre: string, suite: boolean) => {
+    bloc(MARGE, y, W, 8, C.nuit, 1.5);
+    style(9.5, C.blanc, 'bold');
+    doc.text(suite ? `${titre} (suite)` : titre, MARGE + 3, y + 5.4);
+    style(8, C.blanc, 'bold');
+    doc.text('Auto', colAuto, y + 5.3);
+    if (avecNotesManager) doc.text('Manager', colMgr, y + 5.3);
+    y += 10;
+  };
+
+  GROUPES.forEach((groupe) => {
+    const reponses = evaluation.reponses.filter((r) => r.groupe === groupe);
+    if (!reponses.length) return;
+    const titre = `${GROUPE_LABELS[groupe]} · ${reponses.length} compétences`;
+    reserver(30);
+    enTete(titre, false);
+
+    reponses.forEach((r: Reponse, i) => {
+      const question = lignes(r.question, lQuestion - (r.categorieIA ? 9 : 0), 9);
+      const remarques = ([['Collaborateur', r.commentaireCollaborateur, C.auto], ['Manager', r.commentaireManager, C.manager]] as const)
+        .filter(([, t]) => t && net(t))
+        .map(([qui, t, couleur]) => ({ ls: lignes(`${qui} : ${t}`, W - 14, 8, 'italic'), couleur }));
+      const h = question.length * 4.4 + remarques.reduce((s, c) => s + c.ls.length * 3.9 + 1, 0) + 3.4;
+      if (reserver(h)) enTete(titre, true);
+      if (i % 2 === 0) bloc(MARGE, y - 1.2, W, h, C.fond, 1);
+      style(8, C.gris);
+      doc.text(`${i + 1}.`, MARGE + 7, y + 3.1, { align: 'right' });
+      style(9);
+      question.forEach((l, j) => doc.text(l, MARGE + 9, y + 3.1 + j * 4.4));
+      if (r.categorieIA) etiquette('IA', colAuto - 11, y - 0.4, C.manager, 7);
+      note(r.noteCollaborateur, colAuto, y, C.auto);
+      if (avecNotesManager) note(r.noteManager, colMgr, y, C.manager);
+      y += question.length * 4.4;
+      remarques.forEach((c) => {
+        y += 1;
+        style(8, c.couleur, 'italic');
+        c.ls.forEach((l) => {
+          doc.text(l, MARGE + 9, y + 2.9);
+          y += 3.9;
+        });
+      });
+      y += 3.4;
     });
-    yPosition += 5;
-  }
+    y += 5;
+  });
 
-  // Commentaire manager si présent
-  if (hasManagerEvaluation && evaluation.commentaires?.manager) {
-    checkPageBreak(25);
-    doc.setFontSize(12);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...managerColor);
-    doc.text('Commentaires Manager', margin, yPosition);
-    yPosition += 8;
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(0, 0, 0);
-    const commentaireMgr = evaluation.commentaires.manager;
-    const splitCommentaireMgr = doc.splitTextToSize(commentaireMgr, pageWidth - 2 * margin);
-    splitCommentaireMgr.forEach((line: string) => {
-      checkPageBreak(7);
-      doc.text(line, margin, yPosition);
-      yPosition += 7;
-    });
+  // ---------- En-têtes et pieds de page ----------
+  const pages = doc.getNumberOfPages();
+  for (let p = 1; p <= pages; p++) {
+    doc.setPage(p);
+    if (p > 1) {
+      style(8, C.auto, 'bold');
+      doc.text('BOSS · ÉVALUATION 360°', MARGE, 10);
+      style(8, C.gris);
+      doc.text(`${nomComplet} · ${poste} · ${net(formatDate(dateEval))}`, L - MARGE, 10, { align: 'right' });
+      trait(13);
+    }
+    trait(H - 13);
+    style(7.5, C.gris);
+    doc.text('Document confidentiel', MARGE, H - 8);
+    doc.text(`Page ${p} sur ${pages}`, L - MARGE, H - 8, { align: 'right' });
   }
-
-  // Pied de page
-  const totalPages = doc.getNumberOfPages();
-  for (let i = 1; i <= totalPages; i++) {
-    doc.setPage(i);
-    doc.setFontSize(8);
-    doc.setTextColor(...grayColor);
-    doc.text(
-      `Page ${i} sur ${totalPages}`,
-      pageWidth - margin - 30,
-      pageHeight - 10
-    );
-  }
-
-  // Nom du fichier
-  const fileName = `evaluation_${evaluation.collaborateur.matricule}_${formatDate(evaluation.timestamps.creation).replace(/\s/g, '_')}.pdf`;
-  doc.save(fileName);
+  doc.setProperties({ title: `Évaluation ${nomComplet}`, subject: poste });
+  return doc;
 }
 
-
+export async function exportEvaluationToPDF(evaluation: Evaluation, analyse?: AnalyseCompetences) {
+  const fileName = `evaluation_${evaluation.collaborateur.matricule}_${formatDate(evaluation.timestamps.creation).replace(/\s/g, '_')}.pdf`;
+  construirePDF(evaluation, analyse).save(fileName);
+}
