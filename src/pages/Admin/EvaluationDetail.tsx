@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/Button';
 import { IconButton } from '../../components/ui/IconButton';
 import { Badge } from '../../components/ui/Badge';
 import { AdminLayout, HEADER_BUTTON } from '../../components/AdminLayout';
+import { Evolution } from '../../components/Evolution';
 import { SURFACE } from '../../components/PageHeader';
 import { STATUT_AFFICHE, statutEffectif } from '../../lib/statut';
 import { Textarea } from '../../components/ui/Textarea';
@@ -624,6 +625,8 @@ export function EvaluationDetail() {
             </div>
           </div>
         </Card>
+
+        <Evolution evaluationId={evaluation.id} />
 
         {/* Scores collaborateur - toujours affichés */}
         <Card className={`mb-6 ${SURFACE}`}>

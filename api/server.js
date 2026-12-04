@@ -1,8 +1,9 @@
 // Service interne pour les opérations qui exigent un secret : comptes utilisateurs et IA.
 import { createServer } from 'node:http';
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { fiche, cout, NOMS_CONNUS, ARRETES, RELEVE_LE } from './modeles.js';
-import { promptAnalyse, promptCommentaire, CONSIGNES_ANALYSE, CONSIGNES_COMMENTAIRE } from './prompts.js';
+import { lireProposition, VOLUMES } from './questionnaire.js';
+import { promptAnalyse, promptCommentaire, promptQuestionnaire, CONSIGNES_ANALYSE, CONSIGNES_COMMENTAIRE } from './prompts.js';
 
 const { SERVICE_ROLE_KEY, JWT_SECRET } = process.env;
 const GOTRUE = process.env.GOTRUE_URL || 'http://gotrue:9999';
@@ -219,7 +220,7 @@ const EXPLICATIONS = {
   429: 'Quota dépassé : réessayez plus tard ou vérifiez la facturation du projet',
 };
 
-async function generer(p, texte, contexte) {
+async function generer(p, texte, contexte, { outils, delai = 60000, surDonnees } = {}) {
   const debut = Date.now();
   const ligne = { ...contexte, modele: p.modele };
   try {
@@ -227,8 +228,8 @@ async function generer(p, texte, contexte) {
     const r = await fetch(`${GEMINI}/${p.modele}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cleApi },
-      body: JSON.stringify({ contents: [{ parts: [{ text: texte }] }] }),
-      signal: AbortSignal.timeout(60000),
+      body: JSON.stringify({ contents: [{ parts: [{ text: texte }] }], tools: outils }),
+      signal: AbortSignal.timeout(delai),
     }).catch((e) => {
       console.error('Gemini injoignable :', e.message);
       throw new Erreur(502, 'Gemini est injoignable ou ne répond pas à temps');
@@ -247,6 +248,7 @@ async function generer(p, texte, contexte) {
 
     const sortie = data.candidates?.[0]?.content?.parts?.map((x) => x.text || '').join('');
     if (!sortie) throw new Erreur(502, 'Réponse vide du modèle');
+    surDonnees?.(data);
     return sortie;
   } catch (e) {
     ligne.erreur = String(e.message).slice(0, 300);
@@ -319,6 +321,78 @@ async function commentaire(req, corps) {
   return { commentaire: texte.replace(/```\w*\n?/g, '').trim().slice(0, 1000) };
 }
 
+// --- génération de questionnaires : longue, donc exécutée en tâche de fond et suivie par le navigateur
+const taches = new Map();
+
+async function genererQuestionnaire(req, corps) {
+  const membre = await exiger(req, 'admin');
+  const token = req.headers.authorization.replace(/^Bearer /, '');
+  const p = await iaPrete();
+  if (!p) throw new Erreur(409, 'L\'IA n\'est pas activée (Administration > IA)');
+  const code = encodeURIComponent(String(corps.poste || ''));
+  const [poste] = await base(`postes?code=eq.${code}`);
+  if (!poste) throw new Erreur(404, 'Poste introuvable');
+  const [brouillon] = await base(`questionnaires?poste=eq.${code}&statut=eq.brouillon&select=id`);
+  if (brouillon) throw new Erreur(409, 'Publiez ou supprimez d\'abord le brouillon en cours');
+  if ([...taches.values()].some((t) => t.poste === poste.code && t.etat === 'en_cours'))
+    throw new Erreur(409, 'Une génération est déjà en cours pour ce poste');
+
+  const publie = async (c) => (await base(`questionnaires?poste=eq.${encodeURIComponent(c)}&statut=eq.publie&select=id`))[0];
+  let source = await publie(poste.code);
+  const memePoste = Boolean(source);
+  if (!source && corps.inspiration) source = await publie(String(corps.inspiration));
+  const existantes = source
+    ? (await base(`questions?questionnaire_id=eq.${source.id}&actif=is.true&order=groupe,ordre`)).map((q, i) => ({
+        ...q,
+        ref: `R${i + 1}`,
+        // Les questions d'un autre poste servent de modèle sans lien de comparaison
+        reference: memePoste ? q.reference : null,
+      }))
+    : [];
+  const volumes = Object.fromEntries(
+    Object.entries(VOLUMES).map(([g, n]) => [g, existantes.filter((q) => q.groupe === g).length || n])
+  );
+  const recherche = corps.recherche !== false;
+  const invite = promptQuestionnaire({
+    poste: poste.libelle, outils: poste.outils_ia, base: existantes, memePoste, volumes, recherche,
+    fiche: String(corps.fiche || '').slice(0, 8000), veille: String(corps.veille || '').slice(0, 4000),
+    date: new Date().toLocaleDateString('fr-FR', { dateStyle: 'long' }),
+  });
+
+  const id = randomUUID();
+  const tache = { poste: poste.code, etat: 'en_cours' };
+  taches.set(id, tache);
+  setTimeout(() => taches.delete(id), 3600_000).unref();
+
+  (async () => {
+    let sources = [];
+    const sortie = await generer(p, invite, { type: 'questionnaire', utilisateur_id: membre.id }, {
+      outils: recherche ? [{ google_search: {} }] : undefined,
+      delai: 240_000,
+      surDonnees: (d) => {
+        const pages = d.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+        sources = pages.map((c) => c.web).filter((w) => w?.uri?.startsWith('https://'))
+          .slice(0, 20).map((w) => ({ titre: String(w.title || w.uri).slice(0, 200), url: w.uri }));
+      },
+    });
+    let proposition;
+    try { proposition = lireProposition(sortie, existantes); } catch (e) {
+      throw new Erreur(502, e instanceof SyntaxError ? 'Format de réponse du modèle invalide : relancez la génération' : e.message);
+    }
+    // Enregistré avec le jeton de l'administrateur : la base revérifie ses droits et garde son nom
+    await appel(`${REST}/rpc/enregistrer_proposition`, {
+      method: 'POST', token,
+      body: { p_poste: poste.code, p_questions: proposition.questions, p_synthese: proposition.synthese, p_sources: sources },
+    });
+    tache.etat = 'termine';
+  })().catch((e) => {
+    if (!(e instanceof Erreur)) console.error(e);
+    Object.assign(tache, { etat: 'echec', erreur: e instanceof Erreur ? e.message : 'Erreur interne' });
+  });
+
+  return { id };
+}
+
 async function router(req, chemin, corps) {
   const m = req.method;
   if (m === 'GET' && chemin === '/sante') return { ok: true };
@@ -337,6 +411,14 @@ async function router(req, chemin, corps) {
   if (m === 'GET' && chemin === '/ia/modeles') {
     await exiger(req, 'admin');
     return listerModeles();
+  }
+  if (m === 'POST' && chemin === '/ia/questionnaire') return genererQuestionnaire(req, corps);
+  const t = chemin.match(/^\/ia\/questionnaire\/([^/]+)$/);
+  if (t && m === 'GET') {
+    await exiger(req, 'admin');
+    const tache = taches.get(t[1]);
+    if (!tache) throw new Erreur(404, 'Génération introuvable : elle a pu être interrompue');
+    return tache;
   }
   if (chemin === '/ia/historique' && m === 'GET') {
     await exiger(req, 'admin');

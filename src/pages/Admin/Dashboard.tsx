@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { Card } from '../../components/ui/Card';
 import { AdminLayout, HEADER_BUTTON } from '../../components/AdminLayout';
+import { AlerteQuestionnaires } from '../../components/AlerteQuestionnaires';
 import { SURFACE } from '../../components/PageHeader';
 import { BarChartComponent } from '../../components/charts/BarChart';
 import { PROFIL_LABELS, NIVEAU_IA_LABELS } from '../../types';
@@ -229,12 +230,15 @@ export function Dashboard() {
       title="Tableau de bord"
       subtitle={<p>Vue d'ensemble des évaluations</p>}
       actions={
-        stats.soumises > 0 && (
-          <Link to="/admin/evaluations?statut=soumise" className={HEADER_BUTTON}>
-            {stats.soumises} évaluation{stats.soumises > 1 ? 's' : ''} à évaluer
-            <ArrowRight size={16} aria-hidden="true" />
-          </Link>
-        )
+        <>
+          {stats.soumises > 0 && (
+            <Link to="/admin/evaluations?statut=soumise" className={HEADER_BUTTON}>
+              {stats.soumises} évaluation{stats.soumises > 1 ? 's' : ''} à évaluer
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          )}
+          <AlerteQuestionnaires />
+        </>
       }
     >
       {/* Statistiques globales */}

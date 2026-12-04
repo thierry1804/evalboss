@@ -75,3 +75,28 @@ ${consignes || CONSIGNES_COMMENTAIRE}
 
 Réponds UNIQUEMENT avec le commentaire, sans préambule ni mise en forme.`;
 }
+
+export function promptQuestionnaire({ poste, outils, base, memePoste, volumes, fiche, veille, recherche, date }) {
+  const existant = GROUPES.map(([g, titre]) => {
+    const items = base.filter((q) => q.groupe === g).map((q) => `${q.ref} | ${q.question}${q.categorie_ia ? ' [IA]' : ''}`);
+    return `**${titre}** (${g})\n${items.join('\n') || '(aucune question)'}`;
+  }).join('\n\n');
+
+  return `Tu conçois le questionnaire annuel d'auto-évaluation des compétences pour le poste « ${poste} » dans une entreprise de services numériques. Nous sommes le ${date}.
+
+**Questionnaire ${memePoste ? 'en vigueur' : base.length ? "d'un poste voisin, à adapter" : 'à créer'}**
+${base.length ? existant : '(aucun)'}
+${fiche ? `\n**Fiche de poste :**\n${fiche}\n` : ''}${veille ? `\n**Notes de veille de l'entreprise :**\n${veille}\n` : ''}${outils.length ? `\n**Outils IA retenus par l'entreprise :** ${outils.join(', ')}\n` : ''}
+**Règles**
+- Environ ${volumes.soft_skills} questions soft_skills, ${volumes.hard_skills} hard_skills, ${volumes.performance_projet} performance_projet
+- Chaque question désigne une compétence observable, notée de 1 à 5, en une ligne (150 caractères maximum), en français, sans point d'interrogation
+- Pas de doublon, pas de question portant sur deux compétences différentes
+- ${memePoste ? 'Conserve à l\'identique les questions soft_skills et performance_projet toujours pertinentes, pour permettre la comparaison d\'une année à l\'autre' : 'Adapte précisément chaque question au poste'}
+- Actualise les hard_skills selon l'état présent du métier et des outils d'intelligence artificielle${recherche ? ' : recherche sur le web les évolutions récentes avant de répondre' : ''}
+- Au moins un tiers des hard_skills portent sur l'IA (categorieIA : true)
+- N'invente aucun nom d'outil ; privilégie la compétence plutôt que la marque
+
+Réponds UNIQUEMENT avec ce JSON :
+{"synthese": "3 phrases sur les principaux changements et leur raison",
+ "questions": [{"reference": "R3 si la question reprend ou reformule la question R3, sinon null", "groupe": "soft_skills | hard_skills | performance_projet", "question": "texte", "categorieIA": false, "motif": "raison courte si nouvelle ou modifiée, sinon vide"}]}`;
+}
