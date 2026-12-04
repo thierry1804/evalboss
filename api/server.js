@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { fiche, cout, NOMS_CONNUS, ARRETES, RELEVE_LE } from './modeles.js';
 import { lireProposition, VOLUMES } from './questionnaire.js';
-import { promptAnalyse, promptCommentaire, promptQuestionnaire, CONSIGNES_ANALYSE, CONSIGNES_COMMENTAIRE } from './prompts.js';
+import { promptAnalyse, promptCommentaire, promptQuestionnaire, promptFiche, CONSIGNES_ANALYSE, CONSIGNES_COMMENTAIRE } from './prompts.js';
 
 const { SERVICE_ROLE_KEY, JWT_SECRET } = process.env;
 const GOTRUE = process.env.GOTRUE_URL || 'http://gotrue:9999';
@@ -321,21 +321,79 @@ async function commentaire(req, corps) {
   return { commentaire: texte.replace(/```\w*\n?/g, '').trim().slice(0, 1000) };
 }
 
-// --- génération de questionnaires : longue, donc exécutée en tâche de fond et suivie par le navigateur
+// --- générations longues (questionnaires, fiches) : en tâche de fond, suivies par le navigateur
 const taches = new Map();
+
+// « travail » retourne les champs ajoutés au résultat de la tâche
+function lancerTache(cle, travail) {
+  if ([...taches.values()].some((t) => t.cle === cle && t.etat === 'en_cours'))
+    throw new Erreur(409, 'Une génération est déjà en cours pour ce poste');
+  const id = randomUUID();
+  const tache = { cle, etat: 'en_cours' };
+  taches.set(id, tache);
+  setTimeout(() => taches.delete(id), 3600_000).unref();
+  travail()
+    .then((resultat) => Object.assign(tache, resultat, { etat: 'termine' }))
+    .catch((e) => {
+      if (!(e instanceof Erreur)) console.error(e);
+      Object.assign(tache, { etat: 'echec', erreur: e instanceof Erreur ? e.message : 'Erreur interne' });
+    });
+  return { id };
+}
+
+async function posteDemande(code) {
+  const [poste] = await base(`postes?code=eq.${encodeURIComponent(String(code || ''))}`);
+  if (!poste) throw new Erreur(404, 'Poste introuvable');
+  return poste;
+}
+
+const aujourdhui = () => new Date().toLocaleDateString('fr-FR', { dateStyle: 'long' });
+
+// Appel au modèle avec recherche web facultative ; retourne le texte et les pages consultées
+async function genererDocument(p, invite, contexte, recherche) {
+  let sources = [];
+  const sortie = await generer(p, invite, contexte, {
+    outils: recherche ? [{ google_search: {} }] : undefined,
+    delai: 240_000,
+    surDonnees: (d) => {
+      const pages = d.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+      sources = pages.map((c) => c.web).filter((w) => w?.uri?.startsWith('https://'))
+        .slice(0, 20).map((w) => ({ titre: String(w.title || w.uri).slice(0, 200), url: w.uri }));
+    },
+  });
+  return { sortie, sources };
+}
+
+async function genererFiche(req, corps) {
+  const membre = await exiger(req, 'admin');
+  const p = await iaPrete();
+  if (!p) throw new Erreur(409, 'L\'IA n\'est pas activée (Administration > IA)');
+  const poste = await posteDemande(corps.poste);
+  const code = encodeURIComponent(poste.code);
+  const [publie] = await base(`questionnaires?poste=eq.${code}&statut=eq.publie&select=id`);
+  const questions = publie ? await base(`questions?questionnaire_id=eq.${publie.id}&actif=is.true&select=question&order=groupe,ordre`) : [];
+  const recherche = corps.recherche !== false;
+  const invite = promptFiche({
+    poste: poste.libelle, outils: poste.outils_ia, questions: questions.map((q) => q.question), recherche,
+    actuelle: String(corps.actuelle || '').slice(0, 8000), contexte: String(corps.contexte || '').slice(0, 4000),
+    date: aujourdhui(),
+  });
+  // La fiche proposée n'est pas enregistrée : l'administrateur la relit d'abord
+  return lancerTache(`fiche:${poste.code}`, async () => {
+    const { sortie, sources } = await genererDocument(p, invite, { type: 'fiche', utilisateur_id: membre.id }, recherche);
+    return { texte: sortie.replace(/```\w*\n?/g, '').replace(/\*\*|^#+\s*/gm, '').trim().slice(0, 8000), sources };
+  });
+}
 
 async function genererQuestionnaire(req, corps) {
   const membre = await exiger(req, 'admin');
   const token = req.headers.authorization.replace(/^Bearer /, '');
   const p = await iaPrete();
   if (!p) throw new Erreur(409, 'L\'IA n\'est pas activée (Administration > IA)');
-  const code = encodeURIComponent(String(corps.poste || ''));
-  const [poste] = await base(`postes?code=eq.${code}`);
-  if (!poste) throw new Erreur(404, 'Poste introuvable');
+  const poste = await posteDemande(corps.poste);
+  const code = encodeURIComponent(poste.code);
   const [brouillon] = await base(`questionnaires?poste=eq.${code}&statut=eq.brouillon&select=id`);
   if (brouillon) throw new Erreur(409, 'Publiez ou supprimez d\'abord le brouillon en cours');
-  if ([...taches.values()].some((t) => t.poste === poste.code && t.etat === 'en_cours'))
-    throw new Erreur(409, 'Une génération est déjà en cours pour ce poste');
 
   const publie = async (c) => (await base(`questionnaires?poste=eq.${encodeURIComponent(c)}&statut=eq.publie&select=id`))[0];
   let source = await publie(poste.code);
@@ -356,25 +414,11 @@ async function genererQuestionnaire(req, corps) {
   const invite = promptQuestionnaire({
     poste: poste.libelle, outils: poste.outils_ia, base: existantes, memePoste, volumes, recherche,
     fiche: String(corps.fiche || '').slice(0, 8000), veille: String(corps.veille || '').slice(0, 4000),
-    date: new Date().toLocaleDateString('fr-FR', { dateStyle: 'long' }),
+    date: aujourdhui(),
   });
 
-  const id = randomUUID();
-  const tache = { poste: poste.code, etat: 'en_cours' };
-  taches.set(id, tache);
-  setTimeout(() => taches.delete(id), 3600_000).unref();
-
-  (async () => {
-    let sources = [];
-    const sortie = await generer(p, invite, { type: 'questionnaire', utilisateur_id: membre.id }, {
-      outils: recherche ? [{ google_search: {} }] : undefined,
-      delai: 240_000,
-      surDonnees: (d) => {
-        const pages = d.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-        sources = pages.map((c) => c.web).filter((w) => w?.uri?.startsWith('https://'))
-          .slice(0, 20).map((w) => ({ titre: String(w.title || w.uri).slice(0, 200), url: w.uri }));
-      },
-    });
+  return lancerTache(`questionnaire:${poste.code}`, async () => {
+    const { sortie, sources } = await genererDocument(p, invite, { type: 'questionnaire', utilisateur_id: membre.id }, recherche);
     let proposition;
     try { proposition = lireProposition(sortie, existantes); } catch (e) {
       throw new Erreur(502, e instanceof SyntaxError ? 'Format de réponse du modèle invalide : relancez la génération' : e.message);
@@ -384,13 +428,7 @@ async function genererQuestionnaire(req, corps) {
       method: 'POST', token,
       body: { p_poste: poste.code, p_questions: proposition.questions, p_synthese: proposition.synthese, p_sources: sources },
     });
-    tache.etat = 'termine';
-  })().catch((e) => {
-    if (!(e instanceof Erreur)) console.error(e);
-    Object.assign(tache, { etat: 'echec', erreur: e instanceof Erreur ? e.message : 'Erreur interne' });
   });
-
-  return { id };
 }
 
 async function router(req, chemin, corps) {
@@ -413,7 +451,8 @@ async function router(req, chemin, corps) {
     return listerModeles();
   }
   if (m === 'POST' && chemin === '/ia/questionnaire') return genererQuestionnaire(req, corps);
-  const t = chemin.match(/^\/ia\/questionnaire\/([^/]+)$/);
+  if (m === 'POST' && chemin === '/ia/fiche') return genererFiche(req, corps);
+  const t = chemin.match(/^\/ia\/taches\/([^/]+)$/);
   if (t && m === 'GET') {
     await exiger(req, 'admin');
     const tache = taches.get(t[1]);

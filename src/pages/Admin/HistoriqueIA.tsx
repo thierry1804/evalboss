@@ -13,7 +13,7 @@ import { Message, EtatMessage, erreur, succes } from './communs';
 interface Appel {
   id: number;
   cree_le: string;
-  type: 'analyse' | 'commentaire' | 'test' | 'questionnaire';
+  type: 'analyse' | 'commentaire' | 'test' | 'questionnaire' | 'fiche';
   modele: string;
   erreur: string | null;
   jetons_entree: number;
@@ -33,7 +33,7 @@ interface Historique {
   appels: Appel[];
 }
 
-const TYPES = { analyse: 'Analyse', commentaire: 'Aide commentaire', test: 'Test', questionnaire: 'Questionnaire' };
+const TYPES = { analyse: 'Analyse', commentaire: 'Aide commentaire', test: 'Test', questionnaire: 'Questionnaire', fiche: 'Fiche de poste' };
 
 export function HistoriqueIA({ version }: { version: number }) {
   const [h, setH] = useState<Historique | null>(null);

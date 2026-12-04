@@ -100,3 +100,18 @@ Réponds UNIQUEMENT avec ce JSON :
 {"synthese": "3 phrases sur les principaux changements et leur raison",
  "questions": [{"reference": "R3 si la question reprend ou reformule la question R3, sinon null", "groupe": "soft_skills | hard_skills | performance_projet", "question": "texte", "categorieIA": false, "motif": "raison courte si nouvelle ou modifiée, sinon vide"}]}`;
 }
+
+export function promptFiche({ poste, outils, questions, actuelle, contexte, recherche, date }) {
+  return `Tu rédiges la fiche de poste « ${poste} » d'une entreprise de services numériques. Nous sommes le ${date}.
+${contexte ? `\n**Contexte donné par l'entreprise (prioritaire) :**\n${contexte}\n` : ''}${actuelle ? `\n**Fiche actuelle, à actualiser en conservant ce qui reste valable :**\n${actuelle}\n` : ''}${outils.length ? `\n**Outils IA retenus par l'entreprise :** ${outils.join(', ')}\n` : ''}${questions.length ? `\n**Compétences actuellement évaluées sur ce poste :**\n${questions.map((q) => `- ${q}`).join('\n')}\n` : ''}
+**Rubriques attendues, dans cet ordre**
+Mission, Activités principales, Compétences techniques, Compétences IA attendues, Savoir-être, Indicateurs de performance
+
+**Règles**
+- En français, 3500 caractères maximum, texte simple : un titre de rubrique par ligne, puis des puces commençant par « - »
+- Pas de mise en forme Markdown (ni #, ni **)
+- N'invente ni nom d'entreprise, ni salaire, ni diplôme obligatoire, ni information sur l'organisation absente du contexte
+- Décris l'usage de l'intelligence artificielle tel qu'il est aujourd'hui pour ce métier${recherche ? ' : recherche sur le web les évolutions récentes avant de répondre' : ''}
+
+Réponds UNIQUEMENT avec la fiche.`;
+}

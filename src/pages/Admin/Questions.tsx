@@ -13,8 +13,9 @@ import { optionsPostes } from '../../lib/referentiels';
 import { aReviser, Changement, comparerVersions, etatPostes, listerVersions, QuestionVersion, Version } from '../../lib/questionnaires';
 import { formatDate } from '../../lib/utils';
 import { GROUPE_LABELS, GroupeQuestion, PROFIL_LABELS } from '../../types';
-import { ArrowDown, ArrowUp, Eye, EyeOff, FilePlus, Pencil, Plus, RotateCcw, Send, Sparkles, Trash2, Undo2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eye, EyeOff, FilePlus, FileText, Pencil, Plus, RotateCcw, Send, Sparkles, Trash2, Undo2 } from 'lucide-react';
 import { GenerationIA } from './GenerationIA';
+import { FicheModal } from './EditeurFiche';
 import { Message, EtatMessage, erreur, succes } from './communs';
 
 const GROUPES: GroupeQuestion[] = ['soft_skills', 'hard_skills', 'performance_projet'];
@@ -48,6 +49,7 @@ export function Questions() {
   const [creation, setCreation] = useState(false);
   const [source, setSource] = useState('');
   const [generation, setGeneration] = useState(false);
+  const [fiche, setFiche] = useState(false);
 
   const duPoste = versions.filter((v) => v.poste === poste);
   const publie = duPoste.find((v) => v.statut === 'publie');
@@ -224,6 +226,7 @@ export function Questions() {
               onChange={(e) => setChoix(e.target.value)} />
           </div>
           <div className="flex flex-wrap gap-2">
+            <IconButton variant="outline" label="Fiche de poste" icon={<FileText size={18} />} onClick={() => setFiche(true)} disabled={!poste} />
             {!brouillon && (
               <>
                 <IconButton variant="primary" label="Générer une proposition par IA" icon={<Sparkles size={18} />} onClick={() => setGeneration(true)} disabled={!poste} />
@@ -355,6 +358,8 @@ export function Questions() {
           </div>
         </form>
       </Modal>
+
+      <FicheModal ouvert={fiche} poste={poste} libelle={PROFIL_LABELS[poste] ?? ''} onFermer={() => setFiche(false)} />
 
       <GenerationIA ouvert={generation} poste={poste} libelle={PROFIL_LABELS[poste] ?? ''} aUnQuestionnaire={Boolean(publie)} modeles={autresPostes}
         onFermer={() => setGeneration(false)}
