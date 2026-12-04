@@ -85,21 +85,22 @@ export const useEvaluationStore = create<EvaluationState>((set, get) => ({
       });
 
       // Sauvegarder en brouillon dans Supabase
-      const { error: insertError } = await supabase.from('evaluations').insert({
-        id: evaluation.id,
-        matricule: collaborateur.matricule,
-        nom: collaborateur.nom,
-        prenom: collaborateur.prenom,
-        poste: collaborateur.poste,
-        niveau_seniorite: collaborateur.niveauSeniorite,
-        date_integration: collaborateur.dateIntegration.toISOString().split('T')[0],
-        date_derniere_eval: collaborateur.dateDerniereEval?.toISOString().split('T')[0] || null,
-        reponses: reponsesCleaned,
-        scores: evaluation.scores,
-        commentaires: evaluation.commentaires || {},
-        statut: evaluation.statut,
-        timestamps: {
-          creation: evaluation.timestamps.creation.toISOString(),
+      const { error: insertError } = await supabase.rpc('creer_evaluation', {
+        p_evaluation: {
+          id: evaluation.id,
+          matricule: collaborateur.matricule,
+          nom: collaborateur.nom,
+          prenom: collaborateur.prenom,
+          poste: collaborateur.poste,
+          niveau_seniorite: collaborateur.niveauSeniorite,
+          date_integration: collaborateur.dateIntegration.toISOString().split('T')[0],
+          date_derniere_eval: collaborateur.dateDerniereEval?.toISOString().split('T')[0] || null,
+          reponses: reponsesCleaned,
+          scores: evaluation.scores,
+          commentaires: evaluation.commentaires || {},
+          timestamps: {
+            creation: evaluation.timestamps.creation.toISOString(),
+          },
         },
       });
 
@@ -126,13 +127,11 @@ export const useEvaluationStore = create<EvaluationState>((set, get) => ({
     set({ isLoading: true, error: null });
     
     try {
-      const { data, error } = await supabase
-        .from('evaluations')
-        .select('*')
-        .eq('id', evaluationId)
-        .single();
+      const { data: rows, error } = await supabase.rpc('lire_evaluation', { p_id: evaluationId });
 
       if (error) throw error;
+      const data = (rows as any[] | null)?.[0];
+      if (!data) throw new Error('Évaluation introuvable');
 
       if (data) {
         // Charger les questions pour ce profil
@@ -270,21 +269,18 @@ export const useEvaluationStore = create<EvaluationState>((set, get) => ({
     try {
       const evaluation = state.currentEvaluation;
       
-      const { error } = await supabase
-        .from('evaluations')
-        .update({
-          reponses: evaluation.reponses,
-          scores: evaluation.scores,
-          commentaires: evaluation.commentaires,
-          statut: evaluation.statut,
-          timestamps: {
-            creation: evaluation.timestamps.creation.toISOString(),
-            soumission: evaluation.timestamps.soumission?.toISOString(),
-            validation: evaluation.timestamps.validation?.toISOString(),
-          },
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', evaluation.id);
+      const { error } = await supabase.rpc('enregistrer_brouillon', {
+        p_id: evaluation.id,
+        p_reponses: evaluation.reponses,
+        p_scores: evaluation.scores,
+        p_commentaires: evaluation.commentaires,
+        p_statut: evaluation.statut,
+        p_timestamps: {
+          creation: evaluation.timestamps.creation.toISOString(),
+          soumission: evaluation.timestamps.soumission?.toISOString(),
+          validation: evaluation.timestamps.validation?.toISOString(),
+        },
+      });
 
       if (error) throw error;
       return true;
@@ -298,6 +294,8 @@ export const useEvaluationStore = create<EvaluationState>((set, get) => ({
   submitEvaluation: async () => {
     const state = get();
     if (!state.currentEvaluation) return false;
+
+    set({ error: null });
 
     try {
       const evaluation = state.currentEvaluation;
@@ -328,23 +326,21 @@ export const useEvaluationStore = create<EvaluationState>((set, get) => ({
       };
 
       // Sauvegarder dans Supabase
-      const { error } = await supabase
-        .from('evaluations')
-        .update({
-          reponses: updatedEvaluation.reponses,
-          scores: updatedEvaluation.scores,
-          commentaires: updatedEvaluation.commentaires,
-          statut: updatedEvaluation.statut,
-          timestamps: {
-            creation: updatedEvaluation.timestamps.creation.toISOString(),
-            soumission: updatedEvaluation.timestamps.soumission?.toISOString(),
-            validation: updatedEvaluation.timestamps.validation?.toISOString(),
-          },
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', updatedEvaluation.id);
+      const { data: saved, error } = await supabase.rpc('enregistrer_brouillon', {
+        p_id: updatedEvaluation.id,
+        p_reponses: updatedEvaluation.reponses,
+        p_scores: updatedEvaluation.scores,
+        p_commentaires: updatedEvaluation.commentaires,
+        p_statut: updatedEvaluation.statut,
+        p_timestamps: {
+          creation: updatedEvaluation.timestamps.creation.toISOString(),
+          soumission: updatedEvaluation.timestamps.soumission?.toISOString(),
+          validation: updatedEvaluation.timestamps.validation?.toISOString(),
+        },
+      });
 
       if (error) throw error;
+      if (!saved) throw new Error('Cette évaluation a déjà été soumise ou n\'existe plus');
 
       set({ currentEvaluation: updatedEvaluation });
       return true;
@@ -369,17 +365,15 @@ export const useEvaluationStore = create<EvaluationState>((set, get) => ({
       set({ currentEvaluation: updatedEvaluation });
 
       // Sauvegarder dans Supabase
-      const { error } = await supabase
-        .from('evaluations')
-        .update({
-          analyse_ia: {
-            ...analyse,
-            dateGeneration: analyse.dateGeneration.toISOString(),
-          },
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', state.currentEvaluation.id);
+      const { data: saved, error } = await supabase.rpc('enregistrer_analyse_ia', {
+        p_id: state.currentEvaluation.id,
+        p_analyse: {
+          ...analyse,
+          dateGeneration: analyse.dateGeneration.toISOString(),
+        },
+      });
 
+      if (!error && !saved) return false;
       if (error) throw error;
       return true;
     } catch (error: any) {

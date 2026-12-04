@@ -1,3 +1,4 @@
+import { AxisTick } from './AxisTick';
 import { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer, Legend } from 'recharts';
 
 interface RadarData {
@@ -15,20 +16,6 @@ interface RadarChartComponentProps {
   secondData?: RadarData[];
   secondDataKey?: string;
   secondColor?: string;
-}
-
-// Libellé d'axe sur plusieurs lignes (un mot par ligne) pour ne pas être coupé sur mobile
-function AxisTick({ x, y, textAnchor, payload }: any) {
-  const words: string[] = String(payload.value).split(' ');
-  return (
-    <text x={x} y={y} textAnchor={textAnchor} fontSize={12} fill="#64748b">
-      {words.map((word, index) => (
-        <tspan key={index} x={x} dy={index === 0 ? 0 : 14}>
-          {word}
-        </tspan>
-      ))}
-    </text>
-  );
 }
 
 export function RadarChartComponent({

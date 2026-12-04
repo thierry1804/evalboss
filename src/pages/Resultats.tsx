@@ -25,6 +25,7 @@ export function Resultats() {
   const submitEvaluation = useEvaluationStore((state) => state.submitEvaluation);
   const saveAnalyseGemini = useEvaluationStore((state) => state.saveAnalyseGemini);
   const isLoading = useEvaluationStore((state) => state.isLoading);
+  const submitError = useEvaluationStore((state) => state.error);
 
   const [commentaireFinal, setCommentaireFinal] = useState('');
   const [showSubmitModal, setShowSubmitModal] = useState(false);
@@ -207,6 +208,9 @@ export function Resultats() {
   };
 
   const isSubmitted = currentEvaluation.statut === 'soumise' || currentEvaluation.statut === 'validee';
+  const questionsRestantes = currentEvaluation.reponses.filter(
+    (r) => !(r.noteCollaborateur >= 1 && r.noteCollaborateur <= 5)
+  ).length;
 
   const scoreCards = [
     { label: 'Soft Skills', value: scores.softSkills, detail: `${moyenneSoftSkills.toFixed(1)}/5` },
@@ -492,12 +496,29 @@ export function Resultats() {
               <Button variant="ghost" onClick={() => setShowSubmitModal(false)}>
                 Annuler
               </Button>
-              <Button variant="danger" onClick={handleSubmit} isLoading={isSubmitting}>
-                Confirmer la soumission
-              </Button>
+              {questionsRestantes > 0 ? (
+                <Button variant="primary" onClick={() => navigate(`/questionnaire/${currentEvaluation.id}`)}>
+                  Compléter le questionnaire
+                </Button>
+              ) : (
+                <Button variant="danger" onClick={handleSubmit} isLoading={isSubmitting}>
+                  Confirmer la soumission
+                </Button>
+              )}
             </>
           }
         >
+          {questionsRestantes > 0 && (
+            <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+              <strong>Soumission impossible :</strong> {questionsRestantes} question
+              {questionsRestantes > 1 ? 's ne sont pas notées' : " n'est pas notée"}.
+            </div>
+          )}
+          {questionsRestantes === 0 && submitError && (
+            <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+              {submitError}
+            </div>
+          )}
           <p className="text-gray-700 mb-4">
             Une fois soumise, l'évaluation sera verrouillée et vous ne pourrez plus la modifier.
             Êtes-vous sûr de vouloir continuer ?

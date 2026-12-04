@@ -45,6 +45,7 @@ export function Home() {
   const [isPrefilled, setIsPrefilled] = useState(false);
   const autoFilledFields = useRef<Set<string>>(new Set());
   const latestMatricule = useRef('');
+  const searchTimer = useRef<ReturnType<typeof setTimeout>>();
 
   // Remplit les champs vides (ou déjà pré-remplis) avec les valeurs de l'historique
   const applyPrefill = (values: Record<string, string>) => {
@@ -109,37 +110,30 @@ export function Home() {
     
     if (field === 'matricule') {
       latestMatricule.current = value;
+      clearTimeout(searchTimer.current);
       if (value.length >= 3) {
-        prefillFromHistory(value);
+        // Attendre la fin de la saisie avant d'interroger le serveur
+        searchTimer.current = setTimeout(() => {
+          prefillFromHistory(value);
+          searchDraftEvaluation(value);
+        }, 400);
       } else {
         applyPrefill({});
+        setDraftEvaluation(null);
+        setShowDraftSection(false);
       }
-    }
-
-    // Si le champ est le matricule et qu'il a au moins 3 caractères, chercher un brouillon
-    if (field === 'matricule' && value.length >= 3) {
-      searchDraftEvaluation(value);
-    } else if (field === 'matricule' && value.length < 3) {
-      setDraftEvaluation(null);
-      setShowDraftSection(false);
     }
   };
 
   const searchDraftEvaluation = async (matricule: string) => {
     setIsSearchingDraft(true);
     try {
-      const { data, error } = await supabase
-        .from('evaluations')
-        .select('*')
-        .eq('matricule', matricule)
-        .eq('statut', 'brouillon')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      const { data: rows, error } = await supabase.rpc('trouver_brouillon', { p_matricule: matricule });
 
-      if (error && error.code !== 'PGRST116') { // PGRST116 = no rows returned
-        throw error;
-      }
+      // Ignorer les réponses arrivées après une nouvelle saisie
+      if (latestMatricule.current !== matricule) return;
+      if (error) throw error;
+      const data = (rows as any[] | null)?.[0];
 
       if (data) {
         setDraftEvaluation(data);

@@ -125,28 +125,18 @@ export const validateNoRecentEvaluation = async (
   supabaseClient: any
 ): Promise<{ valid: boolean; message?: string }> => {
   try {
-    const tenMonthsAgo = new Date();
-    tenMonthsAgo.setMonth(tenMonthsAgo.getMonth() - 10);
-
-    const { data, error } = await supabaseClient
-      .from('evaluations')
-      .select('created_at, statut')
-      .eq('matricule', matricule)
-      .neq('statut', 'brouillon') // Exclure les brouillons de la vérification
-      .gte('created_at', tenMonthsAgo.toISOString())
-      .order('created_at', { ascending: false })
-      .limit(1);
+    const { data, error } = await supabaseClient.rpc('date_evaluation_recente', {
+      p_matricule: matricule,
+    });
 
     if (error) {
       console.error('Erreur lors de la vérification:', error);
       return { valid: false, message: 'Erreur lors de la vérification des évaluations précédentes' };
     }
 
-    if (data && data.length > 0) {
-      const lastEval = data[0];
-      const lastEvalDate = new Date(lastEval.created_at);
-      const monthsDiff = Math.floor((Date.now() - lastEvalDate.getTime()) / (1000 * 60 * 60 * 24 * 30));
-      
+    if (data) {
+      const monthsDiff = Math.floor((Date.now() - new Date(data).getTime()) / (1000 * 60 * 60 * 24 * 30));
+
       return {
         valid: false,
         message: `Une évaluation existe déjà pour ce matricule (il y a ${monthsDiff} mois). Les évaluations doivent être espacées d'au moins 10 mois.`,
