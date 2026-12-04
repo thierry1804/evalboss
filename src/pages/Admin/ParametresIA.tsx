@@ -8,6 +8,8 @@ import { Textarea } from '../../components/ui/Textarea';
 import { FormInput, FormSelect } from '../../components/forms';
 import { api } from '../../lib/api';
 import { Message, EtatMessage, erreur, succes } from './communs';
+import { HistoriqueIA } from './HistoriqueIA';
+import { FicheModele, ListeModeles, libelleModele } from './modelesIA';
 
 interface Parametres {
   actif: boolean;
@@ -24,10 +26,11 @@ export function ParametresIA() {
   const [cle, setCle] = useState('');
   const [message, setMessage] = useState<EtatMessage>(null);
   const [action, setAction] = useState('');
-  const [liste, setListe] = useState<{ modeles: string[]; enDirect: boolean }>({ modeles: [], enDirect: false });
+  const [liste, setListe] = useState<ListeModeles | null>(null);
+  const [version, setVersion] = useState(0);
 
   const chargerModeles = () =>
-    api<{ modeles: string[]; enDirect: boolean }>('/ia/modeles').then(setListe).catch((e) => setMessage(erreur(e)));
+    api<ListeModeles>('/ia/modeles').then(setListe).catch((e) => setMessage(erreur(e)));
 
   useEffect(() => {
     api<Parametres>('/ia').then(setP).catch((e) => setMessage(erreur(e)));
@@ -42,6 +45,7 @@ export function ParametresIA() {
     } catch (e) {
       setMessage(erreur(e));
     } finally {
+      setVersion((v) => v + 1);
       setAction('');
     }
   };
@@ -75,7 +79,7 @@ export function ParametresIA() {
 
   return (
     <AdminLayout title="Intelligence artificielle" subtitle={<p>Analyses des évaluations et aide à la rédaction (Google Gemini)</p>}>
-      <Card className={`max-w-3xl ${SURFACE}`}>
+      <Card className={SURFACE}>
         <Message message={message} />
         {p && (
           <form onSubmit={enregistrer} className="space-y-5">
@@ -94,14 +98,14 @@ export function ParametresIA() {
               id="ia-modele"
               label="Modèle"
               value={p.modele}
-              options={(liste.modeles.includes(p.modele) ? liste.modeles : [p.modele, ...liste.modeles]).map((m) => ({ value: m, label: m }))}
+              options={
+                liste?.modeles.some((m) => m.nom === p.modele)
+                  ? liste.modeles.map((m) => ({ value: m.nom, label: libelleModele(m) }))
+                  : [{ value: p.modele, label: p.modele }]
+              }
               onChange={(e) => e.target.value && setP({ ...p, modele: e.target.value })}
             />
-            <p className="!mt-1 text-xs text-gray-500">
-              {liste.enDirect
-                ? 'Liste fournie par Google pour votre clé.'
-                : 'Liste indicative. Enregistrez une clé valide pour obtenir les modèles disponibles.'}
-            </p>
+            {liste && <FicheModele liste={liste} choisi={p.modele} onChoisir={(modele) => setP({ ...p, modele })} />}
             {(
               [
                 ['consignes', "Consignes pour l'analyse d'une évaluation"],
@@ -129,6 +133,7 @@ export function ParametresIA() {
           </form>
         )}
       </Card>
+      <HistoriqueIA version={version} />
     </AdminLayout>
   );
 }

@@ -1,6 +1,7 @@
 // Service interne pour les opérations qui exigent un secret : comptes utilisateurs et IA.
 import { createServer } from 'node:http';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { fiche, cout, NOMS_CONNUS, ARRETES, RELEVE_LE } from './modeles.js';
 import { promptAnalyse, promptCommentaire, CONSIGNES_ANALYSE, CONSIGNES_COMMENTAIRE } from './prompts.js';
 
 const { SERVICE_ROLE_KEY, JWT_SECRET } = process.env;
@@ -146,13 +147,13 @@ async function ecrireParametres(corps) {
   return lireParametres();
 }
 
-// Modèles proposés quand la liste ne peut pas être demandée à Google
-const MODELES_CONNUS = ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-pro-latest', 'gemini-2.5-flash', 'gemini-2.5-pro'];
 const HORS_TEXTE = /tts|image|audio|transcribe|computer-use|robotics|customtools|omni|embedding/;
+// Taille typique d'une analyse, tant que l'historique ne permet pas de la mesurer
+const ANALYSE_TYPE = { entree: 1000, sortie: 2500 };
 
 async function listerModeles() {
   const p = await parametres();
-  let modeles = [];
+  let noms = [];
   if (p.cle_api_chiffree) {
     try {
       const r = await fetch(`${GEMINI}?pageSize=200`, {
@@ -160,20 +161,54 @@ async function listerModeles() {
         signal: AbortSignal.timeout(15000),
       });
       if (r.ok) {
-        modeles = ((await r.json()).models || [])
+        noms = ((await r.json()).models || [])
           .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
           .map((m) => m.name.replace(/^models\//, ''))
-          .filter((nom) => nom.startsWith('gemini-') && !HORS_TEXTE.test(nom));
+          .filter((nom) => nom.startsWith('gemini-') && !HORS_TEXTE.test(nom) && !ARRETES.includes(nom));
       }
     } catch (e) {
       console.error('Liste des modèles indisponible :', e.message);
     }
   }
-  const enDirect = modeles.length > 0;
-  if (!enDirect) modeles = [...MODELES_CONNUS];
-  if (!modeles.includes(p.modele)) modeles.push(p.modele);
-  return { modeles: modeles.sort(), enDirect };
+  const enDirect = noms.length > 0;
+  if (!enDirect) noms = [...NOMS_CONNUS];
+  if (!noms.includes(p.modele)) noms.push(p.modele);
+
+  const mesure = (await base('rpc/resume_ia', { method: 'POST', body: {} })).moyenneAnalyse;
+  const taille = mesure || ANALYSE_TYPE;
+  const modeles = noms
+    .map((nom) => ({ ...fiche(nom), coutAnalyse: cout(nom, taille.entree, taille.sortie) }))
+    // Les modèles au tarif connu d'abord, du moins cher au plus cher
+    .sort((a, b) => (a.coutAnalyse ?? Infinity) - (b.coutAnalyse ?? Infinity) || a.nom.localeCompare(b.nom));
+  return { modeles, enDirect, releveLe: RELEVE_LE, analyseType: { ...taille, mesuree: Boolean(mesure) } };
 }
+
+// --- historique et solde
+async function historique() {
+  const [resume, p] = await Promise.all([base('rpc/resume_ia', { method: 'POST', body: {} }), parametres()]);
+  const credit = p.credit_usd === null ? null : Number(p.credit_usd);
+  return {
+    ...resume,
+    credit,
+    creditDepuis: p.credit_depuis,
+    solde: credit === null ? null : credit - Number(resume.depuisCredit),
+  };
+}
+
+async function declarerCredit({ credit }) {
+  const vide = credit === null || credit === '';
+  const montant = Number(credit);
+  if (!vide && !(montant >= 0 && montant <= 1000000)) throw new Erreur(400, 'Montant invalide');
+  await base('parametres_ia?id=eq.1', {
+    method: 'PATCH',
+    body: { credit_usd: vide ? null : montant, credit_depuis: vide ? null : new Date().toISOString() },
+  });
+  return historique();
+}
+
+// L'échec de la journalisation ne doit pas faire échouer l'appel
+const journaliser = (ligne) =>
+  base('appels_ia', { method: 'POST', body: ligne }).catch((e) => console.error('Journal IA :', e.message));
 
 const EXPLICATIONS = {
   400: 'Demande refusée : vérifiez la clé et le modèle',
@@ -184,22 +219,43 @@ const EXPLICATIONS = {
   429: 'Quota dépassé : réessayez plus tard ou vérifiez la facturation du projet',
 };
 
-async function generer(p, texte) {
-  const cleApi = dechiffrer(p.cle_api_chiffree);
-  const r = await fetch(`${GEMINI}/${p.modele}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cleApi },
-    body: JSON.stringify({ contents: [{ parts: [{ text: texte }] }] }),
-    signal: AbortSignal.timeout(60000),
-  }).catch((e) => {
-    console.error('Gemini injoignable :', e.message);
-    throw new Erreur(502, 'Gemini est injoignable ou ne répond pas à temps');
-  });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Erreur(502, `Gemini (${r.status}) : ${EXPLICATIONS[r.status] || data.error?.message || 'erreur inconnue'}`);
-  const sortie = data.candidates?.[0]?.content?.parts?.map((x) => x.text || '').join('');
-  if (!sortie) throw new Erreur(502, 'Réponse vide du modèle');
-  return sortie;
+async function generer(p, texte, contexte) {
+  const debut = Date.now();
+  const ligne = { ...contexte, modele: p.modele };
+  try {
+    const cleApi = dechiffrer(p.cle_api_chiffree);
+    const r = await fetch(`${GEMINI}/${p.modele}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cleApi },
+      body: JSON.stringify({ contents: [{ parts: [{ text: texte }] }] }),
+      signal: AbortSignal.timeout(60000),
+    }).catch((e) => {
+      console.error('Gemini injoignable :', e.message);
+      throw new Erreur(502, 'Gemini est injoignable ou ne répond pas à temps');
+    });
+    ligne.statut = r.status;
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Erreur(502, `Gemini (${r.status}) : ${EXPLICATIONS[r.status] || data.error?.message || 'erreur inconnue'}`);
+
+    const usage = data.usageMetadata || {};
+    ligne.jetons_entree = usage.promptTokenCount || 0;
+    // La réflexion du modèle est facturée au tarif de sortie
+    ligne.jetons_sortie = (usage.candidatesTokenCount || 0) + (usage.thoughtsTokenCount || 0);
+    // Un alias « -latest » est tarifé selon le modèle qui a réellement répondu
+    ligne.cout_usd = cout(p.modele, ligne.jetons_entree, ligne.jetons_sortie)
+      ?? cout(data.modelVersion || '', ligne.jetons_entree, ligne.jetons_sortie);
+
+    const sortie = data.candidates?.[0]?.content?.parts?.map((x) => x.text || '').join('');
+    if (!sortie) throw new Erreur(502, 'Réponse vide du modèle');
+    return sortie;
+  } catch (e) {
+    ligne.erreur = String(e.message).slice(0, 300);
+    if (ligne.cout_usd === undefined) ligne.cout_usd = 0;
+    throw e;
+  } finally {
+    ligne.duree_ms = Date.now() - debut;
+    await journaliser(ligne);
+  }
 }
 
 async function iaPrete() {
@@ -228,7 +284,7 @@ async function analyse(req, corps) {
 
   if (!enCours.has(e.id)) {
     enCours.set(e.id, (async () => {
-      const sortie = await generer(p, promptAnalyse(e, poste, niveau, p.consignes));
+      const sortie = await generer(p, promptAnalyse(e, poste, niveau, p.consignes), { type: 'analyse', evaluation_id: e.id, utilisateur_id: membre?.id ?? null });
       let json;
       try { json = JSON.parse(sortie.match(/\{[\s\S]*\}/)[0]); } catch { throw new Erreur(502, 'Format de réponse du modèle invalide'); }
       const liste = (v) => (Array.isArray(v) ? v.map(String) : []);
@@ -246,7 +302,7 @@ async function analyse(req, corps) {
 }
 
 async function commentaire(req, corps) {
-  await exiger(req);
+  const membre = await exiger(req);
   const p = await iaPrete();
   if (!p) throw new Erreur(409, 'L\'IA n\'est pas activée');
   const { e, poste, niveau } = await dossier(corps.evaluationId);
@@ -257,7 +313,9 @@ async function commentaire(req, corps) {
       ? { ...r, noteManager: Number(n.noteManager), commentaireManager: String(n.commentaireManager || '').slice(0, 500) }
       : { ...r, noteManager: undefined };
   });
-  const texte = await generer(p, promptCommentaire(e, reponses, poste, niveau, String(corps.existant || '').slice(0, 1000), p.consignes_commentaire));
+  const texte = await generer(p, promptCommentaire(e, reponses, poste, niveau, String(corps.existant || '').slice(0, 1000), p.consignes_commentaire), {
+    type: 'commentaire', evaluation_id: e.id, utilisateur_id: membre.id,
+  });
   return { commentaire: texte.replace(/```\w*\n?/g, '').trim().slice(0, 1000) };
 }
 
@@ -280,11 +338,20 @@ async function router(req, chemin, corps) {
     await exiger(req, 'admin');
     return listerModeles();
   }
-  if (m === 'POST' && chemin === '/ia/test') {
+  if (chemin === '/ia/historique' && m === 'GET') {
     await exiger(req, 'admin');
+    return historique();
+  }
+  if (chemin === '/ia/credit' && m === 'PUT') {
+    await exiger(req, 'admin');
+    return declarerCredit(corps);
+  }
+  if (m === 'POST' && chemin === '/ia/test') {
+    const membre = await exiger(req, 'admin');
     const p = await parametres();
     if (!p.cle_api_chiffree) throw new Erreur(400, 'Aucune clé enregistrée');
-    return { reponse: (await generer(p, 'Réponds uniquement par le mot OK.')).trim().slice(0, 100) };
+    const sortie = await generer(p, 'Réponds uniquement par le mot OK.', { type: 'test', utilisateur_id: membre.id });
+    return { reponse: sortie.trim().slice(0, 100) };
   }
   if (m === 'POST' && chemin === '/ia/analyse') return analyse(req, corps);
   if (m === 'POST' && chemin === '/ia/commentaire') return commentaire(req, corps);
