@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
+import { AdminLayout, HEADER_BUTTON } from '../components/AdminLayout';
+import { SURFACE } from '../components/PageHeader';
+import { STATUT_AFFICHE, statutEffectif } from '../lib/statut';
 import { RadarChartComponent } from '../components/charts/RadarChart';
 import { BarChartComponent } from '../components/charts/BarChart';
 import { generateRecommendations, AnalyseCompetences } from '../lib/recommendations';
@@ -12,7 +15,7 @@ import { NIVEAU_IA_LABELS, PROFIL_LABELS, GROUPE_LABELS, GroupeQuestion, NOTE_LA
 import { formatDate } from '../lib/utils';
 import { calculateAutoEvaluationScores } from '../lib/scoreCalculator';
 import { exportEvaluationToPDF } from '../lib/pdfExport';
-import { CheckCircle, AlertCircle, TrendingUp, Sparkles, Download } from 'lucide-react';
+import { ArrowLeft, CheckCircle, AlertCircle, TrendingUp, Sparkles, Download } from 'lucide-react';
 
 export function EvaluationView() {
   const { id } = useParams<{ id: string }>();
@@ -392,122 +395,80 @@ export function EvaluationView() {
     analyseDetaillee: '',
   };
 
-  return (
-    <div className="min-h-screen bg-gray-50 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-6xl mx-auto">
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold text-gray-900 mb-2">Résultats de l'évaluation</h1>
-          <p className="text-gray-600">
-            {evaluation.collaborateur.prenom} {evaluation.collaborateur.nom} -{' '}
-            {PROFIL_LABELS[evaluation.collaborateur.poste]}
-          </p>
-          <div className="flex items-center gap-4 mt-2">
-            <p className="text-sm text-gray-500">
-              Date de création : {formatDate(evaluation.timestamps.creation)}
-            </p>
-            <Badge variant={evaluation.statut === 'validee' ? 'success' : evaluation.statut === 'soumise' ? 'info' : 'warning'}>
-              {evaluation.statut}
-            </Badge>
-          </div>
-        </div>
+  const exporterPDF = async () => {
+    try {
+      // Convertir AnalyseGemini en AnalyseCompetences pour l'export PDF
+      const analyseForPDF: AnalyseCompetences | undefined = analyse
+        ? {
+            pointsForts: analyse.pointsForts,
+            axesAmelioration: analyse.axesAmelioration,
+            recommandationsPrioritaires: analyse.recommandationsPrioritaires,
+            analyseDetaillee: analyse.analyseDetaillee,
+          }
+        : undefined;
+      await exportEvaluationToPDF(evaluation, analyseForPDF);
+    } catch (error) {
+      console.error('Erreur lors de l\'export PDF:', error);
+      alert('Erreur lors de l\'export PDF. Veuillez réessayer.');
+    }
+  };
 
+  const statutAffiche = STATUT_AFFICHE[statutEffectif(evaluation.statut, Boolean(scoresMgr))];
+
+  const scoreTiles = [
+    { label: 'Score total', auto: scores.total, manager: scoresMgr?.total },
+    { label: 'Soft Skills', auto: scores.softSkills, manager: scoresMgr?.softSkills, detail: `${moyenneSoftSkills.toFixed(1)}/5`, detailManager: `${moyenneSoftSkillsMgr.toFixed(1)}/5` },
+    { label: 'Hard Skills', auto: scores.hardSkills, manager: scoresMgr?.hardSkills, detail: `${(moyenneHardSkills * 2).toFixed(1)}/10`, detailManager: `${(moyenneHardSkillsMgr * 2).toFixed(1)}/10` },
+    { label: 'Performance Projet', auto: scores.performanceProjet, manager: scoresMgr?.performanceProjet, detail: `${(moyennePerformanceProjet * 2).toFixed(1)}/10`, detailManager: `${(moyennePerformanceProjetMgr * 2).toFixed(1)}/10` },
+    { label: 'Compétences IA', auto: scores.competencesIA, manager: scoresMgr?.competencesIA, detail: `${(moyenneIA * 2).toFixed(1)}/10`, detailManager: `${(moyenneIAMgr * 2).toFixed(1)}/10`, niveau: NIVEAU_IA_LABELS[scores.niveauIA], niveauManager: scoresMgr ? NIVEAU_IA_LABELS[scoresMgr.niveauIA] : undefined },
+  ];
+
+  return (
+    <AdminLayout
+      title={`${evaluation.collaborateur.prenom} ${evaluation.collaborateur.nom}`}
+      subtitle={
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span>{PROFIL_LABELS[evaluation.collaborateur.poste]}</span>
+          <span className="text-sm text-primary-200">Créée le {formatDate(evaluation.timestamps.creation)}</span>
+          <Badge variant={statutAffiche.variant}>{statutAffiche.label}</Badge>
+        </div>
+      }
+      actions={
+        <>
+          <Link to={`/admin/evaluations/${id}`} className={HEADER_BUTTON}>
+            <ArrowLeft size={16} aria-hidden="true" />
+            Retour au détail
+          </Link>
+          <button type="button" onClick={exporterPDF} className={HEADER_BUTTON}>
+            <Download size={16} aria-hidden="true" />
+            Exporter en PDF
+          </button>
+        </>
+      }
+    >
         {/* Scores - Auto-évaluation et Manager côte à côte */}
-        <Card className="mb-8">
-          <h3 className="text-lg font-semibold mb-6">Scores de l'évaluation</h3>
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-            {/* Total */}
-            <div className="text-center border-r md:border-r md:border-b-0 border-b border-gray-200 pb-4 md:pb-0 pr-4">
-              <div className="text-sm text-gray-600 mb-2">Score Total</div>
-              <div className="space-y-2">
-                <div>
-                  <div className="text-2xl font-bold text-blue-600">{scores.total.toFixed(1)}%</div>
-                  <div className="text-xs text-gray-500">Auto-évaluation</div>
-                </div>
-                {scoresMgr && (
+        <Card className={`mb-8 ${SURFACE}`}>
+          <h3 className="mb-4 text-lg font-semibold">Scores de l'évaluation</h3>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            {scoreTiles.map((tile, index) => (
+              <div key={tile.label} className={`rounded-xl bg-gray-50 p-4 text-center ${index === 0 ? 'col-span-2 lg:col-span-1' : ''}`}>
+                <div className="mb-2 text-sm font-medium text-gray-600">{tile.label}</div>
+                <div className="flex flex-wrap items-start justify-center gap-x-5 gap-y-2">
                   <div>
-                    <div className="text-2xl font-bold text-purple-600">{scoresMgr.total.toFixed(1)}%</div>
-                    <div className="text-xs text-gray-500">Manager</div>
+                    <div className="text-2xl font-bold text-primary-600">{tile.auto.toFixed(1)}%</div>
+                    {tile.detail && <div className="text-xs text-gray-500">{tile.detail}</div>}
+                    {tile.niveau && <Badge variant="info" className="mt-1">{tile.niveau}</Badge>}
                   </div>
-                )}
-              </div>
-            </div>
-            
-            {/* Soft Skills */}
-            <div className="text-center border-r md:border-r md:border-b-0 border-b border-gray-200 pb-4 md:pb-0 pr-4">
-              <div className="text-sm text-gray-600 mb-2">Soft Skills</div>
-              <div className="space-y-2">
-                <div>
-                  <div className="text-2xl font-bold text-blue-600">{scores.softSkills.toFixed(1)}%</div>
-                  <div className="text-xs text-gray-500">{moyenneSoftSkills.toFixed(1)}/5</div>
+                  {tile.manager !== undefined && (
+                    <div>
+                      <div className="text-2xl font-bold text-ia-purple">{tile.manager.toFixed(1)}%</div>
+                      {tile.detailManager && <div className="text-xs text-gray-500">{tile.detailManager}</div>}
+                      {tile.niveauManager && <Badge variant="ia" className="mt-1">{tile.niveauManager}</Badge>}
+                    </div>
+                  )}
                 </div>
-                {scoresMgr && (
-                  <div>
-                    <div className="text-2xl font-bold text-purple-600">{scoresMgr.softSkills.toFixed(1)}%</div>
-                    <div className="text-xs text-gray-500">{moyenneSoftSkillsMgr.toFixed(1)}/5</div>
-                  </div>
-                )}
               </div>
-            </div>
-            
-            {/* Hard Skills */}
-            <div className="text-center border-r md:border-r md:border-b-0 border-b border-gray-200 pb-4 md:pb-0 pr-4">
-              <div className="text-sm text-gray-600 mb-2">Hard Skills</div>
-              <div className="space-y-2">
-                <div>
-                  <div className="text-2xl font-bold text-blue-600">{scores.hardSkills.toFixed(1)}%</div>
-                  <div className="text-xs text-gray-500">{(moyenneHardSkills * 2).toFixed(1)}/10</div>
-                </div>
-                {scoresMgr && (
-                  <div>
-                    <div className="text-2xl font-bold text-purple-600">{scoresMgr.hardSkills.toFixed(1)}%</div>
-                    <div className="text-xs text-gray-500">{(moyenneHardSkillsMgr * 2).toFixed(1)}/10</div>
-                  </div>
-                )}
-              </div>
-            </div>
-            
-            {/* Performance Projet */}
-            <div className="text-center border-r md:border-r md:border-b-0 border-b border-gray-200 pb-4 md:pb-0 pr-4">
-              <div className="text-sm text-gray-600 mb-2">Performance Projet</div>
-              <div className="space-y-2">
-                <div>
-                  <div className="text-2xl font-bold text-blue-600">{scores.performanceProjet.toFixed(1)}%</div>
-                  <div className="text-xs text-gray-500">{(moyennePerformanceProjet * 2).toFixed(1)}/10</div>
-                </div>
-                {scoresMgr && (
-                  <div>
-                    <div className="text-2xl font-bold text-purple-600">{scoresMgr.performanceProjet.toFixed(1)}%</div>
-                    <div className="text-xs text-gray-500">{(moyennePerformanceProjetMgr * 2).toFixed(1)}/10</div>
-                  </div>
-                )}
-              </div>
-            </div>
-            
-            {/* Compétences IA */}
-            <div className="text-center">
-              <div className="text-sm text-gray-600 mb-2 flex items-center justify-center gap-1">
-                <Sparkles size={14} />
-                Compétences IA
-              </div>
-              <div className="space-y-2">
-                <div>
-                  <div className="text-2xl font-bold text-ia-purple">{scores.competencesIA.toFixed(1)}%</div>
-                  <div className="text-xs text-gray-500">{(moyenneIA * 2).toFixed(1)}/10</div>
-                  <Badge variant="ia" className="mt-1 text-xs">
-                    {NIVEAU_IA_LABELS[scores.niveauIA]}
-                  </Badge>
-                </div>
-                {scoresMgr && (
-                  <div>
-                    <div className="text-2xl font-bold text-ia-purple">{scoresMgr.competencesIA.toFixed(1)}%</div>
-                    <div className="text-xs text-gray-500">{(moyenneIAMgr * 2).toFixed(1)}/10</div>
-                    <Badge variant="ia" className="mt-1 text-xs">
-                      {NIVEAU_IA_LABELS[scoresMgr.niveauIA]}
-                    </Badge>
-                  </div>
-                )}
-              </div>
-            </div>
+            ))}
           </div>
           
           {/* Légende */}
@@ -534,7 +495,7 @@ export function EvaluationView() {
         {/* Graphiques radar */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
           {scoresMgr ? (
-            <Card>
+            <Card className={SURFACE}>
               <RadarChartComponent
                 data={radarDataAuto}
                 secondData={radarDataManager}
@@ -545,7 +506,7 @@ export function EvaluationView() {
               />
             </Card>
           ) : (
-            <Card>
+            <Card className={SURFACE}>
               <RadarChartComponent
                 data={radarDataAuto}
                 title="Compétences principales"
@@ -555,7 +516,7 @@ export function EvaluationView() {
             </Card>
           )}
           {scoresMgr ? (
-            <Card>
+            <Card className={SURFACE}>
               <RadarChartComponent
                 data={iaRadarData}
                 secondData={iaRadarDataManager}
@@ -567,7 +528,7 @@ export function EvaluationView() {
               />
             </Card>
           ) : (
-            <Card>
+            <Card className={SURFACE}>
               <RadarChartComponent
                 data={iaRadarData}
                 title="Compétences Intelligence Artificielle"
@@ -579,7 +540,7 @@ export function EvaluationView() {
         </div>
 
         {/* Graphique en barres */}
-        <Card className="mb-8">
+        <Card className={`mb-8 ${SURFACE}`}>
           <BarChartComponent
             data={barData}
             title={scoresMgr ? "Comparaison Auto-évaluation vs Manager" : "Comparaison des scores"}
@@ -593,7 +554,7 @@ export function EvaluationView() {
 
         {/* Analyse et recommandations */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
-          <Card>
+          <Card className={SURFACE}>
             <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
               <CheckCircle className="text-green-600" size={20} />
               Points forts
@@ -612,7 +573,7 @@ export function EvaluationView() {
             )}
           </Card>
 
-          <Card>
+          <Card className={SURFACE}>
             <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
               <AlertCircle className="text-yellow-600" size={20} />
               Axes d'amélioration
@@ -633,7 +594,7 @@ export function EvaluationView() {
         </div>
 
         {/* Section IA dédiée */}
-        <Card className="mb-8 bg-gradient-to-r from-ia-purple/10 to-ia-cyan/10 border-2 border-ia-purple/20">
+        <Card className="mb-8 rounded-2xl border border-ia-purple/20 bg-gradient-to-r from-ia-purple/10 to-ia-cyan/10 shadow-sm">
           <div className="flex items-center gap-2 mb-4">
             <Sparkles className="text-ia-purple" size={24} />
             <h3 className="text-xl font-semibold text-gray-900">Compétences Intelligence Artificielle</h3>
@@ -694,7 +655,7 @@ export function EvaluationView() {
 
         {/* Recommandations prioritaires */}
         {analyseData.recommandationsPrioritaires.length > 0 && (
-          <Card className="mb-8">
+          <Card className={`mb-8 ${SURFACE}`}>
             <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
               <TrendingUp className="text-primary-600" size={20} />
               Recommandations prioritaires
@@ -714,7 +675,7 @@ export function EvaluationView() {
 
         {/* Écarts significatifs */}
         {ecarts.length > 0 && (
-          <Card className="mb-8">
+          <Card className={`mb-8 ${SURFACE}`}>
             <h3 className="text-lg font-semibold mb-4">Écarts significatifs entre auto-évaluation et évaluation manager (&gt; 1 point)</h3>
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200">
@@ -760,11 +721,11 @@ export function EvaluationView() {
         )}
 
         {/* Détail des évaluations - Collaborateur et Manager côte à côte */}
-        <Card className="mb-8">
+        <Card className={`mb-8 ${SURFACE}`}>
           <h3 className="text-lg font-semibold mb-6">Détail des évaluations</h3>
           
           {/* Onglets pour les rubriques */}
-          <div className="flex gap-2 mb-6">
+          <div className="mb-6 grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1">
             {(['soft_skills', 'hard_skills', 'performance_projet'] as GroupeQuestion[]).map((groupe) => {
               const reponsesGroupe = evaluation.reponses.filter((r) => r.groupe === groupe);
               const hasManagerEval = reponsesGroupe.some(r => {
@@ -773,14 +734,19 @@ export function EvaluationView() {
               });
               
               return (
-                <div key={groupe} className="flex-1 py-2 px-4 rounded-lg font-medium bg-gray-200 text-gray-700">
+                <button
+                  key={groupe}
+                  type="button"
+                  onClick={() => document.getElementById(groupe)?.scrollIntoView({ behavior: 'smooth' })}
+                  className="rounded-lg px-2 py-2 text-xs font-semibold text-gray-700 transition-all hover:bg-white hover:text-primary-700 hover:shadow sm:text-sm"
+                >
                   {GROUPE_LABELS[groupe]}
                   {hasManagerEval && (
                     <Badge variant="success" className="ml-2 text-xs">
                       Évalué
                     </Badge>
                   )}
-                </div>
+                </button>
               );
             })}
           </div>
@@ -792,7 +758,7 @@ export function EvaluationView() {
               if (reponsesGroupe.length === 0) return null;
               
               return (
-                <div key={groupe} className="border-b pb-8 last:border-b-0">
+                <div key={groupe} id={groupe} className="scroll-mt-20 border-b pb-8 last:border-b-0">
                   <h4 className="text-xl font-semibold text-gray-900 mb-6">{GROUPE_LABELS[groupe]}</h4>
                   <div className="space-y-6">
                     {reponsesGroupe.map((reponse) => {
@@ -819,7 +785,7 @@ export function EvaluationView() {
                       }
                       
                       return (
-                        <div key={reponse.id} className="border border-gray-200 rounded-lg p-4 bg-white">
+                        <div key={reponse.id} className="rounded-xl border border-gray-200 bg-white p-4">
                           <div className="flex items-start justify-between mb-4">
                             <h5 className="font-medium text-gray-900 text-lg flex-1">{reponse.question}</h5>
                             {reponse.categorieIA && (
@@ -833,7 +799,7 @@ export function EvaluationView() {
                           {/* Grille avec les deux évaluations côte à côte */}
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             {/* Évaluation Collaborateur */}
-                            <div className="border-r md:border-r md:border-b-0 border-b border-gray-200 pr-4 pb-4 md:pb-0">
+                            <div className="border-b border-gray-200 pb-4 md:border-b-0 md:border-r md:pb-0 md:pr-4">
                               <div className="flex items-center gap-2 mb-3">
                                 <div className="w-3 h-3 rounded-full bg-blue-600"></div>
                                 <h6 className="font-semibold text-gray-900">Auto-évaluation</h6>
@@ -860,7 +826,7 @@ export function EvaluationView() {
                             </div>
                             
                             {/* Évaluation Manager */}
-                            <div className="pl-4">
+                            <div className="md:pl-4">
                               {hasManagerNote ? (
                                 <>
                                   <div className="flex items-center gap-2 mb-3">
@@ -920,7 +886,7 @@ export function EvaluationView() {
 
         {/* Commentaires */}
         {(evaluation.commentaires?.collaborateur || commentaireManager || evaluation.commentaires?.manager) && (
-          <Card className="mb-8">
+          <Card className={`mb-8 ${SURFACE}`}>
             <h3 className="text-lg font-semibold mb-4">Commentaires</h3>
             {evaluation.commentaires?.collaborateur && (
               <div className="mb-4">
@@ -945,32 +911,11 @@ export function EvaluationView() {
 
         {/* Actions */}
         <div className="flex justify-end">
-          <Button
-            variant="outline"
-            onClick={async () => {
-              try {
-                // Convertir AnalyseGemini en AnalyseCompetences pour l'export PDF
-                const analyseForPDF: AnalyseCompetences | undefined = analyse
-                  ? {
-                      pointsForts: analyse.pointsForts,
-                      axesAmelioration: analyse.axesAmelioration,
-                      recommandationsPrioritaires: analyse.recommandationsPrioritaires,
-                      analyseDetaillee: analyse.analyseDetaillee,
-                    }
-                  : undefined;
-                await exportEvaluationToPDF(evaluation, analyseForPDF);
-              } catch (error) {
-                console.error('Erreur lors de l\'export PDF:', error);
-                alert('Erreur lors de l\'export PDF. Veuillez réessayer.');
-              }
-            }}
-          >
-            <Download size={16} className="mr-2" />
+          <Button variant="primary" size="lg" onClick={exporterPDF} className="w-full rounded-xl shadow-lg shadow-primary-600/25 sm:w-auto">
+            <Download size={18} className="mr-2" />
             Exporter en PDF
           </Button>
         </div>
-      </div>
-    </div>
+    </AdminLayout>
   );
 }
-
