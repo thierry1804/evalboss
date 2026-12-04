@@ -7,7 +7,8 @@ import { Badge } from '../components/ui/Badge';
 import { useEvaluationStore } from '../store/evaluationStore';
 import { collaborateurSchema, validateNoRecentEvaluation } from '../lib/validation';
 import { supabase } from '../lib/supabase';
-import { PROFIL_LABELS, NIVEAU_SENIORITE_LABELS, ProfilType, NiveauSeniorite } from '../types';
+import { ProfilType, NiveauSeniorite } from '../types';
+import { optionsPostes, optionsNiveaux } from '../lib/referentiels';
 import { validateDateField } from '../lib/validation';
 import { formatDateShort } from '../lib/utils';
 import { Search, ArrowRight, FileText, AlertCircle, CheckCircle, UserRound, ListChecks, BarChart3 } from 'lucide-react';
@@ -262,15 +263,8 @@ export function Home() {
     }
   };
 
-  const profilOptions = Object.entries(PROFIL_LABELS).map(([value, label]) => ({
-    value,
-    label,
-  }));
-
-  const niveauOptions = Object.entries(NIVEAU_SENIORITE_LABELS).map(([value, label]) => ({
-    value,
-    label,
-  }));
+  const profilOptions = optionsPostes();
+  const niveauOptions = optionsNiveaux();
 
   return (
     <div className="min-h-screen bg-gray-50 lg:grid lg:grid-cols-[minmax(320px,2fr)_3fr]">
@@ -373,7 +367,7 @@ export function Home() {
                 {isPrefilled && (
                   <div role="status" className="mt-3 flex gap-3 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
                     <CheckCircle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-                    <span>Informations reprises de votre dernière évaluation. Vérifiez le poste et le niveau de séniorité.</span>
+                    <span>Informations connues reprises automatiquement. Vérifiez le poste et le niveau de séniorité.</span>
                   </div>
                 )}
               </section>

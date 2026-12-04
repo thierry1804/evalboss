@@ -35,22 +35,8 @@ export const collaborateurSchema = z.object({
   matricule: matriculeSchema,
   nom: nomPrenomSchema,
   prenom: nomPrenomSchema,
-  poste: z.enum(
-    [
-      'integrateur_graphiste',
-      'developpeur',
-      'tech_lead',
-      'lead_dev',
-      'referent_technique',
-      'business_analyst',
-      'chef_projet',
-      'pmo',
-    ] as [ProfilType, ...ProfilType[]],
-    { message: 'Veuillez sélectionner un poste' }
-  ),
-  niveauSeniorite: z.enum(['junior', 'confirme', 'senior'] as [NiveauSeniorite, ...NiveauSeniorite[]], {
-    message: 'Veuillez sélectionner un niveau de séniorité',
-  }),
+  poste: z.string().min(1, 'Veuillez sélectionner un poste'),
+  niveauSeniorite: z.string().min(1, 'Veuillez sélectionner un niveau de séniorité'),
   dateIntegration: z.date({ message: 'La date d\'intégration est requise' }).pipe(datePasseeSchema),
   dateDerniereEval: z.date().optional(),
 });

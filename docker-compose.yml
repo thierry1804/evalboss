@@ -64,6 +64,17 @@ services:
       PGRST_DB_MAX_ROWS: "5000"
     mem_limit: 256m
 
+  api:
+    <<: *common
+    build: ./api
+    # réseau sortant nécessaire pour joindre l'API Gemini
+    depends_on: [gotrue, postgrest]
+    environment:
+      SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+    read_only: true
+    mem_limit: 128m
+
   migrate:
     image: postgres:16-alpine
     restart: "no"
@@ -87,8 +98,7 @@ services:
       args:
         VITE_SUPABASE_URL: ${PUBLIC_URL}
         VITE_SUPABASE_ANON_KEY: ${ANON_KEY}
-        VITE_GEMINI_API_KEY: ${VITE_GEMINI_API_KEY:-}
-    depends_on: [gotrue, postgrest]
+    depends_on: [gotrue, postgrest, api]
     ports:
       - "127.0.0.1:5180:80"
     mem_limit: 128m

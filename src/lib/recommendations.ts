@@ -1,4 +1,4 @@
-import { ProfilType, NiveauIA, ScoreDetail, Evaluation } from '../types';
+import { ProfilType, NiveauIA, ScoreDetail, Evaluation, OUTILS_IA_PAR_POSTE } from '../types';
 import { generateGeminiAnalyse, GeminiAnalyse } from './gemini';
 
 export interface RecommandationIA {
@@ -7,73 +7,6 @@ export interface RecommandationIA {
   outils: string[];
   planProgression: string[];
 }
-
-// Outils IA recommandés par profil
-const OUTILS_IA_PAR_PROFIL: Record<ProfilType, string[]> = {
-  integrateur_graphiste: [
-    'Midjourney',
-    'DALL-E',
-    'Stable Diffusion',
-    'GitHub Copilot',
-    'Cursor',
-    'Figma AI plugins',
-  ],
-  developpeur: [
-    'GitHub Copilot',
-    'Cursor',
-    'Tabnine',
-    'Amazon CodeWhisperer',
-    'ChatGPT',
-    'Claude',
-  ],
-  tech_lead: [
-    'GitHub Copilot',
-    'ChatGPT',
-    'Claude',
-    'Hugging Face',
-    'CodeReview AI tools',
-    'Documentation AI tools',
-  ],
-  lead_dev: [
-    'GitHub Copilot',
-    'ChatGPT',
-    'Claude',
-    'Project management AI',
-    'Code analysis AI',
-    'Team productivity AI',
-  ],
-  referent_technique: [
-    'ChatGPT',
-    'Claude',
-    'Specialized domain AI tools',
-    'Documentation AI',
-    'Knowledge base AI',
-  ],
-  business_analyst: [
-    'ChatGPT',
-    'Claude',
-    'Data analysis AI tools',
-    'Documentation AI',
-    'UML generation AI',
-    'Process optimization AI',
-  ],
-  chef_projet: [
-    'ChatGPT',
-    'Claude',
-    'Project planning AI',
-    'Risk analysis AI',
-    'Reporting AI',
-    'Communication AI tools',
-  ],
-  pmo: [
-    'ChatGPT',
-    'Claude',
-    'Portfolio management AI',
-    'KPI analysis AI',
-    'Reporting automation AI',
-    'Process optimization AI',
-  ],
-};
 
 // Plans de progression par niveau IA
 const PLANS_PROGRESSION: Record<NiveauIA, string[]> = {
@@ -167,7 +100,7 @@ export function generateRecommendations(
   return {
     titre,
     description,
-    outils: OUTILS_IA_PAR_PROFIL[profil],
+    outils: OUTILS_IA_PAR_POSTE[profil] ?? [],
     planProgression: PLANS_PROGRESSION[niveauIA],
   };
 }

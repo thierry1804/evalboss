@@ -340,7 +340,7 @@ export function EvaluationDetail() {
 
         alert('Analyse IA générée et sauvegardée avec succès !');
       } else {
-        alert('L\'analyse a été générée mais ne contient pas d\'analyse détaillée. Veuillez réessayer.');
+        alert('Analyse IA indisponible. Vérifiez que l\'IA est activée dans Administration > IA.');
       }
     } catch (error: any) {
       console.error('Erreur lors de la génération de l\'analyse IA:', error);
@@ -388,7 +388,7 @@ export function EvaluationDetail() {
           alert('Suggestion générée :\n\n' + suggestion + '\n\nVous pouvez la copier et l\'utiliser dans le champ de commentaire.');
         }
       } else {
-        alert('Impossible de générer une suggestion. Vérifiez que la clé API Gemini est configurée.');
+        alert('Aucune suggestion reçue. Réessayez.');
       }
     } catch (error: any) {
       console.error('Erreur lors de la génération de la suggestion:', error);

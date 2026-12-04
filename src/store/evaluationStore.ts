@@ -3,7 +3,6 @@ import { Evaluation, Collaborateur, Reponse, QuestionForm, ScoreDetail, AnalyseG
 import { calculateScores } from '../lib/scoreCalculator';
 import { generateId } from '../lib/utils';
 import { supabase } from '../lib/supabase';
-import { getAllQuestionsForProfil } from '../data/questions';
 
 interface EvaluationState {
   currentEvaluation: Evaluation | null;
@@ -33,8 +32,22 @@ export const useEvaluationStore = create<EvaluationState>((set, get) => ({
     set({ isLoading: true, error: null });
     
     try {
-      // Charger les questions pour ce profil
-      const questions = getAllQuestionsForProfil(collaborateur.poste);
+      // Charger les questions actives pour ce poste
+      const { data: catalogue, error: erreurQuestions } = await supabase.rpc('questions_du_poste', {
+        p_poste: collaborateur.poste,
+      });
+      if (erreurQuestions) throw erreurQuestions;
+      const questions: QuestionForm[] = (catalogue as any[]).map((q) => ({
+        id: q.id,
+        groupe: q.groupe,
+        question: q.question,
+        categorieIA: q.categorie_ia,
+        coefficient: q.coefficient,
+        ordre: q.ordre,
+      }));
+      if (questions.length === 0) {
+        throw new Error('Aucune question n\'est définie pour ce poste. Contactez un administrateur.');
+      }
       
       // Créer les réponses initiales (sans notes)
       const reponses: Reponse[] = questions.map((q) => ({
@@ -134,9 +147,7 @@ export const useEvaluationStore = create<EvaluationState>((set, get) => ({
       if (!data) throw new Error('Évaluation introuvable');
 
       if (data) {
-        // Charger les questions pour ce profil
-        const questions = getAllQuestionsForProfil(data.poste as any);
-        
+
         // Convertir les données Supabase en Evaluation
         const evaluation: Evaluation = {
           id: data.id,
@@ -172,7 +183,6 @@ export const useEvaluationStore = create<EvaluationState>((set, get) => ({
 
         set({
           currentEvaluation: evaluation,
-          questions,
           isLoading: false,
         });
       }

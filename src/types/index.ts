@@ -1,16 +1,6 @@
-// Types pour les profils métier
-export type ProfilType =
-  | 'integrateur_graphiste'
-  | 'developpeur'
-  | 'tech_lead'
-  | 'lead_dev'
-  | 'referent_technique'
-  | 'business_analyst'
-  | 'chef_projet'
-  | 'pmo';
-
-// Types pour le niveau de séniorité
-export type NiveauSeniorite = 'junior' | 'confirme' | 'senior';
+// Postes et niveaux sont définis dans les référentiels administrables
+export type ProfilType = string;
+export type NiveauSeniorite = string;
 
 // Types pour les groupes de questions
 export type GroupeQuestion = 'soft_skills' | 'hard_skills' | 'performance_projet';
@@ -108,24 +98,10 @@ export interface QuestionForm {
   ordre: number;
 }
 
-// Mappage des profils pour l'affichage
-export const PROFIL_LABELS: Record<ProfilType, string> = {
-  integrateur_graphiste: 'Intégrateur graphiste',
-  developpeur: 'Développeur',
-  tech_lead: 'Tech Lead',
-  lead_dev: 'Lead Dev',
-  referent_technique: 'Référent technique',
-  business_analyst: 'Business Analyst (BA)',
-  chef_projet: 'Chef de Projet (CP)',
-  pmo: 'PMO (Project Management Officer)',
-};
-
-// Mappage des niveaux de séniorité pour l'affichage
-export const NIVEAU_SENIORITE_LABELS: Record<NiveauSeniorite, string> = {
-  junior: 'Junior',
-  confirme: 'Confirmé',
-  senior: 'Senior',
-};
+// Libellés alimentés au démarrage depuis les référentiels (voir lib/referentiels.ts)
+export const PROFIL_LABELS: Record<ProfilType, string> = {};
+export const NIVEAU_SENIORITE_LABELS: Record<NiveauSeniorite, string> = {};
+export const OUTILS_IA_PAR_POSTE: Record<ProfilType, string[]> = {};
 
 // Mappage des niveaux IA pour l'affichage
 export const NIVEAU_IA_LABELS: Record<NiveauIA, string> = {

@@ -4,6 +4,7 @@ import { User } from '@supabase/supabase-js';
 
 interface AuthState {
   user: User | null;
+  role: 'admin' | 'manager' | null;
   loading: boolean;
   error: string | null;
   
@@ -13,8 +14,16 @@ interface AuthState {
   checkSession: () => Promise<void>;
 }
 
+// null : compte sans accès (désactivé ou non déclaré)
+const lireRole = async (): Promise<'admin' | 'manager' | null> => {
+  const { data, error } = await supabase.rpc('mon_role');
+  if (error) throw error;
+  return data;
+};
+
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
+  role: null,
   loading: false,
   error: null,
 
@@ -32,7 +41,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         return false;
       }
 
-      set({ user: data.user, loading: false, error: null });
+      set({ user: data.user, role: await lireRole(), loading: false, error: null });
       return true;
     } catch (error: any) {
       set({ error: error.message || 'Erreur lors de la connexion', loading: false });
@@ -45,7 +54,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     
     try {
       await supabase.auth.signOut();
-      set({ user: null, loading: false, error: null });
+      set({ user: null, role: null, loading: false, error: null });
     } catch (error: any) {
       set({ error: error.message || 'Erreur lors de la déconnexion', loading: false });
     }
@@ -62,7 +71,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         return;
       }
 
-      set({ user: session?.user ?? null, loading: false, error: null });
+      set({ user: session?.user ?? null, role: session ? await lireRole() : null, loading: false, error: null });
     } catch (error: any) {
       set({ error: error.message || 'Erreur lors de la vérification de session', loading: false });
     }

@@ -8,6 +8,11 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { Dashboard } from './pages/Admin/Dashboard';
 import { Evaluations } from './pages/Admin/Evaluations';
 import { EvaluationDetail } from './pages/Admin/EvaluationDetail';
+import { Questions } from './pages/Admin/Questions';
+import { Collaborateurs } from './pages/Admin/Collaborateurs';
+import { Referentiels } from './pages/Admin/Referentiels';
+import { Utilisateurs } from './pages/Admin/Utilisateurs';
+import { ParametresIA } from './pages/Admin/ParametresIA';
 
 function App() {
   return (
@@ -54,6 +59,17 @@ function App() {
             </ProtectedRoute>
           }
         />
+
+        {/* Routes réservées aux administrateurs */}
+        {[
+          { path: '/admin/questions', page: <Questions /> },
+          { path: '/admin/collaborateurs', page: <Collaborateurs /> },
+          { path: '/admin/referentiels', page: <Referentiels /> },
+          { path: '/admin/utilisateurs', page: <Utilisateurs /> },
+          { path: '/admin/ia', page: <ParametresIA /> },
+        ].map(({ path, page }) => (
+          <Route key={path} path={path} element={<ProtectedRoute adminSeulement>{page}</ProtectedRoute>} />
+        ))}
 
         {/* Redirection par défaut */}
         <Route path="*" element={<Navigate to="/" replace />} />
