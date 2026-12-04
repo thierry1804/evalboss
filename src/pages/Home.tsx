@@ -1,4 +1,4 @@
-import { useState, FormEvent, useEffect } from 'react';
+import { useState, FormEvent, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FormInput, FormSelect, FormDatePicker } from '../components/forms';
 import { Button } from '../components/ui/Button';
@@ -32,9 +32,62 @@ export function Home() {
     dateIntegration: '',
     dateDerniereEval: '',
   });
+  const formDataRef = useRef(formData);
+
+  const [isPrefilled, setIsPrefilled] = useState(false);
+  const autoFilledFields = useRef<Set<string>>(new Set());
+  const latestMatricule = useRef('');
+
+  // Remplit les champs vides (ou déjà pré-remplis) avec les valeurs de l'historique
+  const applyPrefill = (values: Record<string, string>) => {
+    const previous = autoFilledFields.current;
+    const next = new Set<string>();
+    const updated: Record<string, string> = { ...formDataRef.current };
+    previous.forEach((field) => {
+      updated[field] = '';
+    });
+    Object.entries(values).forEach(([field, value]) => {
+      if (value && !updated[field]) {
+        updated[field] = value;
+        next.add(field);
+      }
+    });
+    autoFilledFields.current = next;
+    formDataRef.current = updated as typeof formData;
+    setFormData(formDataRef.current);
+    setIsPrefilled(next.size > 0);
+    setValidationErrors({});
+  };
+
+  const prefillFromHistory = async (matricule: string) => {
+    const { data, error } = await supabase
+      .rpc('prefill_collaborateur', { p_matricule: matricule })
+      .maybeSingle<Record<string, string | null>>();
+
+    // Ignorer les réponses arrivées après une nouvelle saisie
+    if (latestMatricule.current !== matricule) return;
+    if (error) {
+      console.error('Erreur lors du pré-remplissage:', error);
+      return;
+    }
+    applyPrefill(
+      data
+        ? {
+            nom: data.nom ?? '',
+            prenom: data.prenom ?? '',
+            poste: data.poste ?? '',
+            niveauSeniorite: data.niveau_seniorite ?? '',
+            dateIntegration: data.date_integration ?? '',
+            dateDerniereEval: data.date_derniere_eval ?? '',
+          }
+        : {}
+    );
+  };
 
   const handleChange = (field: string, value: string) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
+    autoFilledFields.current.delete(field);
+    formDataRef.current = { ...formDataRef.current, [field]: value };
+    setFormData(formDataRef.current);
     // Effacer l'erreur pour ce champ
     if (validationErrors[field]) {
       setValidationErrors((prev) => {
@@ -45,6 +98,15 @@ export function Home() {
     }
     setError(null);
     
+    if (field === 'matricule') {
+      latestMatricule.current = value;
+      if (value.length >= 3) {
+        prefillFromHistory(value);
+      } else {
+        applyPrefill({});
+      }
+    }
+
     // Si le champ est le matricule et qu'il a au moins 3 caractères, chercher un brouillon
     if (field === 'matricule' && value.length >= 3) {
       searchDraftEvaluation(value);
@@ -256,6 +318,12 @@ export function Home() {
             {(error || evaluationError) && (
               <div className="bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg">
                 {error || evaluationError}
+              </div>
+            )}
+
+            {isPrefilled && (
+              <div className="bg-blue-50 border border-blue-200 text-blue-800 px-4 py-3 rounded-lg text-sm">
+                Informations pré-remplies depuis votre dernière évaluation. Vérifiez notamment le poste et le niveau de séniorité.
               </div>
             )}
 
